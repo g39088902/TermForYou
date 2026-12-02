@@ -8,10 +8,18 @@
       try {
         document.querySelector('meta[name="color-scheme"]').content =
           localStorage.getItem('color-scheme') ?? 'light dark'
-        // 语言偏好提前落到 <html lang>，与 initLocale() 的判定结果保持一致
+        // 语言偏好提前落到 <html lang>，与 src/i18n 的 detectLocale() 保持一致：
+        // 用户显式选过的语言优先，否则跟随浏览器首选语言（主语言码以 zh 开头即中文）。
         const storedLocale = localStorage.getItem('termforyou_locale')
-        if (storedLocale === 'en') document.documentElement.lang = 'en'
-        else if (storedLocale === 'zh') document.documentElement.lang = 'zh-CN'
+        const preferredLang =
+          (navigator.languages && navigator.languages[0]) || navigator.language || ''
+        const locale =
+          storedLocale === 'zh' || storedLocale === 'en'
+            ? storedLocale
+            : /^zh/i.test(preferredLang)
+              ? 'zh'
+              : 'en'
+        document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en'
       } catch (e) {}
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />

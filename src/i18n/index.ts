@@ -79,16 +79,37 @@ export function t(key: MessageKey, params?: MessageParams): string {
   return interpolate(selectPlural(template, params), params)
 }
 
-/** 首次启动：已存偏好 > 浏览器语言 > 中文。 */
-export function detectLocale(): Locale {
-  if (typeof window === 'undefined') return 'zh'
+/**
+ * 浏览器首选语言 → 本项目语言。
+ * 主语言偏好优先（navigator.languages[0] 与 navigator.language 等价），
+ * 只区分中文圈与其它：zh / zh-CN / zh-TW / zh-HK 一律归到 zh，其余归到 en。
+ * index.html 里的预置脚本用同一套判定，改这里必须同步改那边。
+ */
+function browserLocale(): Locale {
+  if (typeof navigator === 'undefined') return 'zh'
+  const preferred = navigator.languages?.[0] || navigator.language || ''
+  return preferred.toLowerCase().startsWith('zh') ? 'zh' : 'en'
+}
+
+/** 读取用户显式选择并持久化的语言；从未手动选过返回 null。 */
+function storedLocale(): Locale | null {
+  if (typeof window === 'undefined') return null
   try {
     const stored = localStorage.getItem(STORAGE_KEY)
-    if (stored === 'zh' || stored === 'en') return stored
+    return stored === 'zh' || stored === 'en' ? stored : null
   } catch {
-    /* 隐私模式下读取失败，回落到浏览器语言 */
+    /* 隐私模式下读取失败，视为未选择 */
+    return null
   }
-  return (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en'
+}
+
+/**
+ * 首次启动：用户显式选择 > 浏览器语言。
+ * 自动探测的结果**不写回** localStorage，这样用户没手动选过时会继续跟随浏览器语言；
+ * 一旦手动选过，storedLocale() 命中，浏览器语言再怎么变都不会覆盖。
+ */
+export function detectLocale(): Locale {
+  return storedLocale() ?? browserLocale()
 }
 
 function applyLocale(): void {
@@ -97,10 +118,17 @@ function applyLocale(): void {
   document.title = t('app.title')
 }
 
+/**
+ * 手动切语言。
+ *
+ * 注意：即使目标语言与当前一致也**必须**落盘 —— 用户点自己正在用的那个语言，
+ * 就是一次显式选择，意味着「以后别跟着浏览器语言变了」。早期版本在这里
+ * `if (next === localeRef.value) return` 直接返回，导致这种点击不留痕，下次启动又被浏览器语言覆盖。
+ */
 export function setLocale(next: Locale): void {
-  if (next === localeRef.value) return
+  const changed = next !== localeRef.value
   localeRef.value = next
-  applyLocale()
+  if (changed) applyLocale()
   try {
     localStorage.setItem(STORAGE_KEY, next)
   } catch {
