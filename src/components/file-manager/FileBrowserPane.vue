@@ -6,7 +6,6 @@ import {
   openFileInEditor,
   showToast,
   fetchRemoteDirectory,
-  fetchDirectoryDiskUsage,
   fetchSingleDirSize
 } from '@/stores/workbenchStore'
 import type { FileEntry } from '@/types'
@@ -215,8 +214,8 @@ watch(
 )
 
 // 目录跳转与导航动作
-async function loadDirectory(path?: string, analyzeDu = true): Promise<boolean> {
-  const ok = await fetchRemoteDirectory(path, analyzeDu)
+async function loadDirectory(path?: string): Promise<boolean> {
+  const ok = await fetchRemoteDirectory(path)
   if (ok) emit('directory-loaded', currentCwd.value)
   return ok
 }
@@ -226,7 +225,7 @@ async function jumpToDir(path: string) {
   isEditingPath.value = false
   selectedPaths.value = new Set()
   lastSelectedPath.value = null
-  const ok = await loadDirectory(path, true)
+  const ok = await loadDirectory(path)
   if (ok) {
     showToast(`已切换远程工作目录至 ${currentHost.value.currentCwd}`)
   }
@@ -271,7 +270,7 @@ function submitPathInput() {
 
 function toggleHiddenFiles() {
   store.showHiddenFiles = !store.showHiddenFiles
-  loadDirectory(currentCwd.value, false)
+  loadDirectory(currentCwd.value)
 }
 
 function handleRowDoubleClick(file: FileEntry) {
@@ -359,7 +358,7 @@ async function submitActionDialog() {
       if (res.ok && data.status === 'ok') {
         showToast(`已创建文件: ${fullPath}`)
         closeActionDialog()
-        await loadDirectory(currentCwd.value, false)
+        await loadDirectory(currentCwd.value)
         if (dialogOpenEditorAfterTouch.value) {
           openFileInEditor(fullPath)
         }
@@ -383,7 +382,7 @@ async function submitActionDialog() {
       if (res.ok && data.status === 'ok') {
         showToast(`已创建目录: ${fullPath}`)
         closeActionDialog()
-        await loadDirectory(currentCwd.value, true)
+        await loadDirectory(currentCwd.value)
       } else {
         showToast(data.message || '新建目录失败')
       }
@@ -404,7 +403,7 @@ async function submitActionDialog() {
       if (res.ok && data.status === 'ok') {
         showToast(data.message || `已重命名至 ${newPath}`)
         closeActionDialog()
-        await loadDirectory(currentCwd.value, false)
+        await loadDirectory(currentCwd.value)
       } else {
         showToast(data.message || '重命名失败')
       }
@@ -423,7 +422,7 @@ async function submitActionDialog() {
         showToast(data.message || `已成功删除 ${targetPaths.length} 个项目`)
         selectedPaths.value = new Set([...selectedPaths.value].filter((p) => !targetPaths.includes(p)))
         closeActionDialog()
-        await loadDirectory(currentCwd.value, true)
+        await loadDirectory(currentCwd.value)
       } else {
         showToast(data.message || '删除失败')
       }
@@ -467,7 +466,7 @@ async function compressSelectedEntries() {
     const data = await res.json()
     if (res.ok && data.status === 'ok') {
       showToast(data.message || `已成功打包生成: ${outputPath}`)
-      await loadDirectory(currentCwd.value, true)
+      await loadDirectory(currentCwd.value)
     } else {
       showToast(data.message || '打包压缩失败')
     }
@@ -557,7 +556,7 @@ async function duplicateFile(file: FileEntry) {
     const data = await res.json()
     if (res.ok && data.status === 'ok') {
       showToast(`已创建副本: ${destPath}`)
-      await loadDirectory(currentCwd.value, false)
+      await loadDirectory(currentCwd.value)
     } else {
       showToast(data.message || '复制文件失败')
     }
@@ -590,7 +589,7 @@ async function compressTarget(targetPath?: string) {
     const data = await res.json()
     if (res.ok && data.status === 'ok') {
       showToast(data.message || `已打包生成: ${outputPath}`)
-      await loadDirectory(currentCwd.value, true)
+      await loadDirectory(currentCwd.value)
     } else {
       showToast(data.message || '打包压缩失败')
     }
@@ -618,7 +617,7 @@ async function extractArchive(file: FileEntry) {
     const data = await res.json()
     if (res.ok && data.status === 'ok') {
       showToast(data.message || `已解压 ${file.name}`)
-      await loadDirectory(currentCwd.value, true)
+      await loadDirectory(currentCwd.value)
     } else {
       showToast(data.message || '解压失败')
     }
@@ -685,7 +684,7 @@ async function uploadFilesList(files: FileList | File[]) {
     if (successCount > 0) {
       showToast(`已成功上传 ${successCount} 个文件至 ${cwd}`)
       if (store.activeHostId === hostId && currentCwd.value === cwd) {
-        await loadDirectory(cwd, true)
+        await loadDirectory(cwd)
       }
     }
   } catch {
@@ -757,7 +756,7 @@ onMounted(() => {
   window.addEventListener('keydown', handleKeyDown)
 
   if (store.activeHostId) {
-    loadDirectory(currentHost.value.currentCwd || '~', true)
+    loadDirectory(currentHost.value.currentCwd || '~')
   }
 
   // Fallback for <dialog closedby="any"> light dismiss (modern-web-guidance: dialog)
@@ -832,7 +831,7 @@ onUnmounted(() => {
           </button>
           <button
             type="button"
-            @click="loadDirectory(currentCwd, true)"
+            @click="loadDirectory(currentCwd)"
             title="刷新当前目录"
             class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
           >
@@ -964,33 +963,6 @@ onUnmounted(() => {
         </div>
 
         <div class="flex items-center gap-2">
-          <!-- 异步测算当前目录所有子目录真实体积 -->
-          <button
-            type="button"
-            @click="fetchDirectoryDiskUsage(currentCwd)"
-            :disabled="store.dirDiskUsage.loading"
-            title="异步测算当前目录下所有子目录的真实磁盘占用"
-            class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700 hover:border-cyan-500/50 cursor-pointer disabled:opacity-50 transition"
-          >
-            <RefreshCw
-              class="w-3.5 h-3.5 text-cyan-400"
-              :class="store.dirDiskUsage.loading ? 'animate-spin' : ''"
-            />
-            <span>{{ store.dirDiskUsage.loading ? '测算中...' : '测算目录大小' }}</span>
-          </button>
-
-          <!-- 自动测算开关 -->
-          <button
-            type="button"
-            @click="store.autoCalculateDirSizes = !store.autoCalculateDirSizes"
-            :title="store.autoCalculateDirSizes ? '已开启：进入目录时自动在后台异步测算子目录真实大小（点击可关闭）' : '已关闭自动测算：点击开启进入目录时自动异步测算'"
-            class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs border cursor-pointer transition"
-            :class="store.autoCalculateDirSizes ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40' : 'bg-slate-800 text-slate-400 border-slate-700'"
-          >
-            <Zap class="w-3.5 h-3.5" :class="store.autoCalculateDirSizes ? 'text-cyan-400 fill-cyan-400' : 'text-slate-500'" />
-            <span>自动测算</span>
-          </button>
-
           <span class="text-[11px] font-mono text-slate-400">
             共 {{ filteredFiles.length }} 项
           </span>

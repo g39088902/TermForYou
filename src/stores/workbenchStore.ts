@@ -78,7 +78,6 @@ export const store = reactive({
   },
   dirSizes: {} as Record<string, number>, // 缓存各目录绝对路径对应的真实磁盘占用 (bytes)
   calculatingDirs: [] as string[], // 当前正在单独计算体积的目录路径
-  autoCalculateDirSizes: true, // 访问目录时是否自动在后台非阻塞异步测算子目录真实占用
 
   // 全局命令面板 (Cmd+K) 与参数化命令执行弹窗控制
   commandPaletteOpen: false,
@@ -1492,7 +1491,7 @@ function clearDirectoryDiskUsage() {
 }
 
 // 实时从远端服务器拉取指定目录的文件列表
-export async function fetchRemoteDirectory(path?: string, analyzeDu = true): Promise<boolean> {
+export async function fetchRemoteDirectory(path?: string): Promise<boolean> {
   const hostId = store.activeHostId
   if (!hostId) return false
 
@@ -1517,9 +1516,6 @@ export async function fetchRemoteDirectory(path?: string, analyzeDu = true): Pro
     if (data.status === 'ok') {
       currentHost.value.currentCwd = data.cwd || targetPath
       store.files = Array.isArray(data.files) ? data.files : []
-      if (analyzeDu && store.autoCalculateDirSizes) {
-        void fetchDirectoryDiskUsage(data.cwd || targetPath)
-      }
       return true
     } else {
       store.filesError = data.message || `无法访问路径: ${targetPath}`
@@ -1700,7 +1696,7 @@ export async function saveRemoteFileContent(): Promise<boolean> {
         }
       }
       showToast(data.message || `已成功保存远端文件: ${filePath}`)
-      fetchRemoteDirectory(currentHost.value.currentCwd, false)
+      fetchRemoteDirectory(currentHost.value.currentCwd)
       return true
     } else {
       showToast(data.message || `保存失败: ${filePath}`)

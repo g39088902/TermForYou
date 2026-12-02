@@ -33,12 +33,12 @@ watch(currentCwd, () => {
 })
 
 async function navigateToDirectory(path: string) {
-  const ok = await fetchRemoteDirectory(path, true)
+  const ok = await fetchRemoteDirectory(path)
   if (ok) showToast(`已切换远程工作目录至 ${currentCwd.value}`)
 }
 
 async function handlePermissionApplied() {
-  await fetchRemoteDirectory(currentCwd.value, false)
+  await fetchRemoteDirectory(currentCwd.value)
 }
 
 function refreshGit() {
