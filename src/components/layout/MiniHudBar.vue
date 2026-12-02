@@ -16,8 +16,27 @@ import {
   RefreshCw,
   Layers
 } from 'lucide-vue-next'
+import { t } from '@/i18n'
 
 const isRefreshing = ref(false)
+
+// 防火墙徽章的提示语：未探测 / 生效 / 停止三种口径，避免在模板里堆三元
+const firewallTitle = computed(() => {
+  const backend = currentHost.value?.firewallBackend
+  if (!backend) return t('hud.firewallTitleNone')
+  const key = currentHost.value?.firewallEnabled ? 'hud.firewallTitleOn' : 'hud.firewallTitleOff'
+  return t(key, { backend: backend.toUpperCase() })
+})
+
+// 防火墙徽章正文：未探测时只显示「未检测」，避免与图标状态自相矛盾
+const firewallBadge = computed(() => {
+  const backend = currentHost.value?.firewallBackend
+  if (!backend) return t('hud.firewallUnknown')
+  return t('hud.firewallState', {
+    backend: backend.toUpperCase(),
+    state: currentHost.value?.firewallEnabled ? t('hud.firewallOn') : t('hud.firewallOff')
+  })
+})
 
 async function handleManualRefresh() {
   if (isRefreshing.value) return
@@ -59,7 +78,7 @@ function formatSpeed(kbPerSec?: number): string {
       <!-- 主机网络标识 -->
       <span
         class="text-[11px] font-mono text-slate-400 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 shrink-0 whitespace-nowrap"
-        :title="`系统内核: ${currentHost.kernel || '待检测'} | 运行时间: ${currentHost.uptime || '待检测'}`"
+        :title="t('hud.hostTitle', { kernel: currentHost.kernel || t('hud.pending'), uptime: currentHost.uptime || t('hud.pending') })"
       >
         {{ currentHost.user }}@{{ currentHost.ip }}:{{ currentHost.port }}
       </span>
@@ -67,11 +86,11 @@ function formatSpeed(kbPerSec?: number): string {
       <!-- 操作系统版本 (完整名称展示，不省略) -->
       <span
         class="flex items-center gap-1.5 text-[11px] font-mono px-2 py-0.5 rounded bg-slate-950/90 border border-slate-800/90 text-slate-300 shrink-0 whitespace-nowrap"
-        :title="`操作系统完整版本: ${currentHost.os || '待探测'}\n系统内核: ${currentHost.kernel || '待检测'}`"
+        :title="t('hud.osTitle', { os: currentHost.os || t('hud.osProbePending'), kernel: currentHost.kernel || t('hud.pending') })"
       >
         <Layers class="w-3 h-3 text-cyan-400 shrink-0" />
         <span class="text-slate-400 text-[10px]">OS</span>
-        <span class="text-slate-200 font-medium whitespace-nowrap">{{ currentHost.os || '系统待检测' }}</span>
+        <span class="text-slate-200 font-medium whitespace-nowrap">{{ currentHost.os || t('hud.osUnknown') }}</span>
       </span>
 
       <!-- 实时 CPU / 内存 / 负载指标块 (点击直达性能与进程中心) -->
@@ -81,11 +100,11 @@ function formatSpeed(kbPerSec?: number): string {
           navigateWithContext({
             sourcePage: store.activePage,
             targetPage: 'P2_METRICS_PROCESS',
-            reason: '从顶部 Mini HUD 查看 CPU 与内存实时归因'
+            reason: t('hud.reasonMetrics')
           })
         "
         class="flex items-center gap-2 px-2.5 py-1 rounded bg-slate-950/90 hover:bg-slate-800 border border-slate-800/90 transition cursor-pointer shrink-0 whitespace-nowrap"
-        :title="`点击查看性能与进程详情 (Load: ${currentHost.loadAvg ? currentHost.loadAvg.join(', ') : '--'})`"
+        :title="t('hud.cpuTitle', { load: currentHost.loadAvg ? currentHost.loadAvg.join(', ') : '--' })"
       >
         <Cpu class="w-3.5 h-3.5 text-cyan-400 shrink-0" />
         <span class="text-slate-400">CPU</span>
@@ -107,12 +126,16 @@ function formatSpeed(kbPerSec?: number): string {
           navigateWithContext({
             sourcePage: store.activePage,
             targetPage: 'P3_FILES',
-            reason: '从顶部 Mini HUD 检查目录磁盘占用',
+            reason: t('hud.reasonFiles'),
             openPath: currentHost.currentCwd
           })
         "
         class="flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-950/90 hover:bg-slate-800 border border-slate-800/90 transition cursor-pointer shrink-0 whitespace-nowrap"
-        :title="currentHost.diskUsedGb && currentHost.diskTotalGb ? `根分区已用 ${currentHost.diskUsedGb}GB / 共 ${currentHost.diskTotalGb}GB` : '点击进入文件管理'"
+        :title="
+          currentHost.diskUsedGb && currentHost.diskTotalGb
+            ? t('hud.diskTitle', { used: currentHost.diskUsedGb, total: currentHost.diskTotalGb })
+            : t('hud.diskTitleFallback')
+        "
       >
         <HardDrive class="w-3.5 h-3.5 text-indigo-400 shrink-0" />
         <span class="text-slate-400">Disk</span>
@@ -122,7 +145,7 @@ function formatSpeed(kbPerSec?: number): string {
       <!-- 实时上下行网速 -->
       <div
         class="flex items-center gap-2 px-2.5 py-1 rounded bg-slate-950/90 border border-slate-800/90 font-mono text-[11px] shrink-0 whitespace-nowrap"
-        title="网络实时吞吐量 (基于 /proc/net/dev 差值计算)"
+        :title="t('hud.netTitle')"
       >
         <ArrowUpDown class="w-3.5 h-3.5 text-slate-500 shrink-0" />
         <span class="text-emerald-400">↑ {{ formatSpeed(currentHost.netUpKbps) }}</span>
@@ -134,7 +157,7 @@ function formatSpeed(kbPerSec?: number): string {
         type="button"
         @click="handleManualRefresh"
         class="flex items-center gap-1.5 px-2 py-1 rounded bg-slate-950/90 hover:bg-slate-800/90 border border-slate-800/90 transition cursor-pointer text-slate-400 hover:text-slate-200 shrink-0 whitespace-nowrap"
-        title="免 Agent 纳秒级采集：默认每 3 秒自动轮询更新，点击立即手动采样"
+        :title="t('hud.pollTitle')"
       >
         <RefreshCw
           :class="[
@@ -151,7 +174,7 @@ function formatSpeed(kbPerSec?: number): string {
                 : 'bg-emerald-400 ring-2 ring-emerald-400/20'
             ]"
           />
-          <span>{{ currentHost.metricsStatus === 'error' ? '待连线' : '3s 轮询' }}</span>
+          <span>{{ currentHost.metricsStatus === 'error' ? t('hud.disconnected') : t('hud.polling') }}</span>
         </span>
       </button>
 
@@ -162,7 +185,7 @@ function formatSpeed(kbPerSec?: number): string {
           navigateWithContext({
             sourcePage: store.activePage,
             targetPage: 'P8_FIREWALL',
-            reason: '从顶部 Mini HUD 检查防火墙与监听端口放行状态'
+            reason: t('hud.reasonFirewall')
           })
         "
         :class="[
@@ -173,12 +196,11 @@ function formatSpeed(kbPerSec?: number): string {
             ? 'bg-emerald-950/40 border-emerald-700/50 text-emerald-300 hover:bg-emerald-900/40'
             : 'bg-rose-950/50 border-rose-700/50 text-rose-300 hover:bg-rose-900/40'
         ]"
-        :title="currentHost.firewallBackend ? `宿主机底层防火墙: ${currentHost.firewallBackend.toUpperCase()} | 状态: ${currentHost.firewallEnabled ? '运行中且生效' : '服务未激活或已停止'}\n点击直达防火墙管理与端口矩阵` : '尚未探测到防火墙状态'"
+        :title="firewallTitle"
       >
         <ShieldCheck v-if="currentHost.firewallBackend && currentHost.firewallEnabled" class="w-3.5 h-3.5" />
         <ShieldAlert v-else class="w-3.5 h-3.5" />
-        <span v-if="currentHost.firewallBackend">{{ currentHost.firewallBackend.toUpperCase() }}: {{ currentHost.firewallEnabled ? '防护中' : '未开启' }}</span>
-        <span v-else>防火墙: 未检测</span>
+        <span>{{ firewallBadge }}</span>
       </button>
 
       <!-- 当前 CWD 路径联动徽章 -->
@@ -188,12 +210,12 @@ function formatSpeed(kbPerSec?: number): string {
           navigateWithContext({
             sourcePage: store.activePage,
             targetPage: 'P3_FILES',
-            reason: `在文件管理器打开当前终端工作目录 ${currentHost.currentCwd || '~'}`,
+            reason: t('hud.reasonCwd', { path: currentHost.currentCwd || '~' }),
             openPath: currentHost.currentCwd
           })
         "
         class="flex items-center gap-1.5 px-2 py-1 rounded bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 font-mono text-[11px] cursor-pointer shrink-0 whitespace-nowrap"
-        title="点击在文件管理全屏页打开该路径"
+        :title="t('hud.cwdTitle')"
       >
         <FolderSync class="w-3.5 h-3.5 text-amber-400" />
         <span>CWD: {{ currentHost.currentCwd || '--' }}</span>

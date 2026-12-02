@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import {
   store,
   showToast,
   toggleColorScheme
 } from '@/stores/workbenchStore'
+import { t } from '@/i18n'
 import {
   Server,
   Plus,
@@ -20,6 +22,13 @@ function switchHost(hostId: string) {
   }
 }
 
+// 三态外观按钮的提示语：取决于当前偏好，自动模式下还要说明系统实际明暗
+const themeTitle = computed(() => {
+  if (store.colorSchemePref === 'light') return t('topbar.themeLight')
+  if (store.colorSchemePref === 'dark') return t('topbar.themeDark')
+  return store.systemIsDark ? t('topbar.themeAutoDark') : t('topbar.themeAutoLight')
+})
+
 function closeHostTab(hostId: string, e: MouseEvent) {
   e.stopPropagation()
   store.openHostIds = store.openHostIds.filter((id) => id !== hostId)
@@ -29,7 +38,7 @@ function closeHostTab(hostId: string, e: MouseEvent) {
     } else {
       store.activeHostId = ''
       store.activePage = 'P0_HOSTS'
-      showToast('已关闭所有活动会话，返回主机连接池')
+      showToast(t('toast.closedAllSessions'))
     }
   }
 }
@@ -48,10 +57,10 @@ function closeHostTab(hostId: string, e: MouseEvent) {
             ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
             : 'bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-800'
         ]"
-        title="打开主机连接池"
+        :title="t('topbar.openHostPool')"
       >
         <Server class="w-3.5 h-3.5 text-cyan-400" />
-        <span>主机池</span>
+        <span>{{ t('topbar.pool') }}</span>
         <span class="px-1 py-0.2 text-[10px] rounded bg-slate-800 text-slate-400 font-mono">{{ store.hosts.length }}</span>
       </button>
 
@@ -86,7 +95,7 @@ function closeHostTab(hostId: string, e: MouseEvent) {
           <button
             type="button"
             @click="closeHostTab(hostId, $event)"
-            aria-label="关闭服务器会话标签"
+            :aria-label="t('topbar.closeSession')"
             class="opacity-60 hover:opacity-100 hover:bg-slate-700/70 rounded p-0.5"
           >
             <X class="w-3 h-3" />
@@ -96,7 +105,7 @@ function closeHostTab(hostId: string, e: MouseEvent) {
         <button
           type="button"
           @click="store.activePage = 'P0_HOSTS'"
-          title="连接更多服务器"
+          :title="t('topbar.addServer')"
           class="p-1.5 rounded-md bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-800 cursor-pointer"
         >
           <Plus class="w-3.5 h-3.5" />
@@ -104,13 +113,13 @@ function closeHostTab(hostId: string, e: MouseEvent) {
       </div>
 
       <div v-else class="flex items-center gap-2 text-xs text-slate-500 pl-1">
-        <span>当前无活动会话</span>
+        <span>{{ t('topbar.noSession') }}</span>
         <button
           type="button"
           @click="store.activePage = 'P0_HOSTS'"
           class="text-cyan-400 hover:underline cursor-pointer text-xs"
         >
-          去连接服务器 →
+          {{ t('topbar.goConnect') }}
         </button>
       </div>
     </div>
@@ -125,24 +134,18 @@ function closeHostTab(hostId: string, e: MouseEvent) {
         type="button"
         @click="toggleColorScheme"
         class="relative inline-flex items-center justify-center min-w-7 min-h-7 p-1.5 rounded-md bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 transition cursor-pointer"
-        :title="
-          store.colorSchemePref === 'light'
-            ? '当前：白天模式（点击切换为夜间模式）'
-            : store.colorSchemePref === 'dark'
-              ? '当前：夜间模式（点击切换为自动跟随系统）'
-              : `当前：自动模式 · 跟随系统（当前${store.systemIsDark ? '夜间' : '白天'}，点击切换为白天模式）`
-        "
+        :title="themeTitle"
       >
         <!-- 白天模式：太阳图标 -->
         <span class="if-scheme-light items-center justify-center">
           <Sun aria-hidden="true" class="w-4 h-4 text-amber-400" />
-          <span class="sr-only">当前白天模式，点击切换为夜间模式</span>
+          <span class="sr-only">{{ t('topbar.srLight') }}</span>
         </span>
 
         <!-- 夜间模式：月亮图标 -->
         <span class="if-scheme-dark items-center justify-center">
           <Moon aria-hidden="true" class="w-4 h-4 text-cyan-400" />
-          <span class="sr-only">当前夜间模式，点击切换为自动模式（跟随系统）</span>
+          <span class="sr-only">{{ t('topbar.srDark') }}</span>
         </span>
 
         <!-- 自动模式（跟随系统）：太阳图标 + 右下角 A 角标 -->
@@ -154,7 +157,7 @@ function closeHostTab(hostId: string, e: MouseEvent) {
           >
             A
           </span>
-          <span class="sr-only">当前自动模式（跟随系统），点击切换为白天模式</span>
+          <span class="sr-only">{{ t('topbar.srAuto') }}</span>
         </span>
       </button>
     </div>

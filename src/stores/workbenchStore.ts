@@ -1,4 +1,5 @@
 import { reactive, computed, watch } from 'vue'
+import { t } from '@/i18n'
 import type {
   PageId,
   ServerHost,
@@ -201,7 +202,7 @@ export function navigateWithContext(payload: CrossModuleLinkPayload) {
     openFileInEditor(payload.editFilePath)
   }
 
-  showToast(`已跨模块跳转：${payload.reason}`)
+  showToast(t('toast.jump', { reason: payload.reason }))
 }
 
 export interface BackendSshHost {
