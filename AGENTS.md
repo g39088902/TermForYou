@@ -9,7 +9,7 @@
 1. **零凭据持久化**
    - 严禁把明文密码、私钥口令写入 SQLite、本地文件、环境变量、LocalStorage / IndexedDB。
    - 密码仅存后端内存字典（`metrics_service.set_credential`）或前端会话内存，重启/刷新即失效。
-   - LocalStorage 只允许存非敏感偏好（现有：`color-scheme`、`termforyou_auto_probe`、`termforyou_file_bookmarks`）。
+   - LocalStorage 只允许存非敏感偏好（现有：`color-scheme`、`termforyou_auto_probe`、`termforyou_file_bookmarks`、`termforyou_locale`）。
 2. **原生 SSH 配置优先**
    - 唯一主机来源是本机 `~/.ssh/config`，新增/修改/删除必须写回该文件。
    - 写入主机块时 **`User` 必须在 `HostName` 之前**。
@@ -63,6 +63,15 @@
 - 颜色走 WCAG AAA：浅色模式浅底深字，深色模式深底亮字。
 - 状态徽章：成功 Emerald、警示 Amber、错误 Rose、信息 Sky，均用 `bg-{c}-500/15`，文字浅色用 `-700`（Amber 用 `-800`）、深色用 `-300`（Amber 用 `-200`）。
 - 列表类视图：不要给默认项预设「选中/悬停」外观；只有用户操作后才出现选中态；可交互行需支持键盘（Tab/方向键/Enter/空格）。
+
+### 3.4 国际化（中 / 英）
+
+- 唯一入口是 `src/i18n`。新增文案：先加 `src/i18n/messages/zh.ts`，再补 `en.ts`；`en.ts` 的类型由 zh 结构推导，缺 key 或多 key 会让 `pnpm run build` 直接失败。
+- 组件模板、store、`title`、`aria-label`、`sr-only` 一律走 `t('group.key', params)`，不得写裸中文。存在性检查：`pnpm run i18n:scan`。
+- 计数文案在英文里写成 `{n} host|{n} hosts`，中文不写竖线；`t()` 按 `params.n` 选分支，不要手写三元。
+- **不翻译远端数据**：命令输出、文件路径与文件名、容器名、服务名、日志正文、终端里的远端回显。这些是数据，翻译会破坏可复制性。
+- 切换语言只能调 `setLocale()`，它同步 `<html lang>`、`document.title` 与 `localStorage.termforyou_locale`；直接改 `locale` 会失同步。
+- 后端不存英文文案：服务端只返回稳定的 `code` + `params`，由前端映射成用户可见文本，避免两套语言源漂移。
 
 ---
 

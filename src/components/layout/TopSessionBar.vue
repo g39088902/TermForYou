@@ -12,6 +12,7 @@ import {
   Moon,
   X
 } from 'lucide-vue-next'
+import LanguageSwitcher from '@/components/layout/LanguageSwitcher.vue'
 
 function switchHost(hostId: string) {
   store.activeHostId = hostId
@@ -117,6 +118,9 @@ function closeHostTab(hostId: string, e: MouseEvent) {
 
     <!-- 右侧：外观切换与全局 Cmd+K 命令面板 -->
     <div class="flex items-center gap-2">
+      <!-- 中英文界面切换 -->
+      <LanguageSwitcher />
+
       <!-- 三态纯图标外观切换按钮：白天(太阳) / 夜间(月亮) / 自动跟随系统(太阳右下角加A) -->
       <button
         type="button"

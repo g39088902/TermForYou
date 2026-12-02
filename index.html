@@ -8,6 +8,10 @@
       try {
         document.querySelector('meta[name="color-scheme"]').content =
           localStorage.getItem('color-scheme') ?? 'light dark'
+        // 语言偏好提前落到 <html lang>，与 initLocale() 的判定结果保持一致
+        const storedLocale = localStorage.getItem('termforyou_locale')
+        if (storedLocale === 'en') document.documentElement.lang = 'en'
+        else if (storedLocale === 'zh') document.documentElement.lang = 'zh-CN'
       } catch (e) {}
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />

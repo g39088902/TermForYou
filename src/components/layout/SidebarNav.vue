@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { store, hasConnectedHost, showToast } from '@/stores/workbenchStore'
 import type { PageId } from '@/types'
+import { t } from '@/i18n'
 import {
   LayoutGrid,
   TerminalSquare,
@@ -37,7 +38,7 @@ function handleNavClick(itemId: PageId) {
   }
 
   if (!hasConnectedHost.value) {
-    showToast('未连接任何服务器：请先在「主机连接池」选择并连接一台服务器')
+    showToast(t('nav.noHostToast'))
     return
   }
 
@@ -47,67 +48,67 @@ function handleNavClick(itemId: PageId) {
 const navItems = computed(() => [
   {
     id: 'P0_HOSTS' as PageId,
-    label: '主机连接池',
+    label: t('nav.hosts'),
     shortCode: 'P0',
     icon: LayoutGrid,
     badge: ''
   },
   {
     id: 'P1_WORKBENCH' as PageId,
-    label: '终端工作台',
+    label: t('nav.terminal'),
     shortCode: 'P1',
     icon: TerminalSquare,
     badge: ''
   },
   {
     id: 'P4_COMMANDS' as PageId,
-    label: '历史命令',
+    label: t('nav.commands'),
     shortCode: 'P4',
     icon: History,
     badge: ''
   },
   {
     id: 'P3_FILES' as PageId,
-    label: '文件管理',
+    label: t('nav.files'),
     shortCode: 'P3',
     icon: FolderOpen,
     badge: ''
   },
   {
     id: 'P2_METRICS_PROCESS' as PageId,
-    label: '性能与进程',
+    label: t('nav.metrics'),
     shortCode: 'P2',
     icon: Activity,
     badge: `${store.processes.length}`
   },
   {
     id: 'P5_DOCKER' as PageId,
-    label: 'Docker 容器',
+    label: t('nav.docker'),
     shortCode: 'P5',
     icon: Container,
     badge: `${store.dockerContainers.length}`
   },
   {
     id: 'P6_SYSTEMD' as PageId,
-    label: '系统服务',
+    label: t('nav.systemd'),
     shortCode: 'P6',
     icon: Cog,
-    badge: `${runningServiceCount.value} 运行`,
+    badge: t('nav.systemdRunning', { n: runningServiceCount.value }),
     dangerBadge: failedServiceCount.value > 0
   },
   {
     id: 'P7_CRON' as PageId,
-    label: '计划任务',
+    label: t('nav.cron'),
     shortCode: 'P7',
     icon: CalendarClock,
     badge: `${store.cronTasks.length}`
   },
   {
     id: 'P8_FIREWALL' as PageId,
-    label: '防火墙安全',
+    label: t('nav.firewall'),
     shortCode: 'P8',
     icon: Shield,
-    badge: unallowedPortCount.value > 0 ? `${unallowedPortCount.value} 待放行` : '',
+    badge: unallowedPortCount.value > 0 ? t('nav.firewallPending', { n: unallowedPortCount.value }) : '',
     warnBadge: unallowedPortCount.value > 0
   }
 ])
@@ -116,7 +117,7 @@ const navItems = computed(() => [
 <template>
   <aside
     class="w-52 h-full bg-slate-950 border-r border-slate-800/90 flex flex-col select-none shrink-0 z-20"
-    aria-label="全局最高层级功能视图导航"
+    :aria-label="t('nav.ariaLabel')"
   >
     <!-- 顶部品牌区域：与右侧 TopSessionBar (h-11) 严格对齐 -->
     <div class="h-11 px-3.5 flex items-center gap-2.5 border-b border-slate-800/90 shrink-0">
@@ -129,9 +130,9 @@ const navItems = computed(() => [
     </div>
 
     <!-- 中间：主功能模块导航 (自适应平滑滚动) -->
-    <nav class="flex-1 overflow-y-auto p-2 space-y-1" aria-label="主功能模块导航">
+    <nav class="flex-1 overflow-y-auto p-2 space-y-1" :aria-label="t('nav.menuAriaLabel')">
       <div class="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-        功能导航
+        {{ t('nav.sectionLabel') }}
       </div>
 
       <button
@@ -139,7 +140,7 @@ const navItems = computed(() => [
         :key="item.id"
         type="button"
         @click="handleNavClick(item.id)"
-        :title="!hasConnectedHost && item.id !== 'P0_HOSTS' ? '未连接任何服务器，请先在主机连接池连接' : ''"
+        :title="!hasConnectedHost && item.id !== 'P0_HOSTS' ? t('nav.lockedHint') : ''"
         :class="[
           'w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition',
           !hasConnectedHost && item.id !== 'P0_HOSTS'
