@@ -8,6 +8,7 @@ import { resolvedColorScheme } from '@/stores/workbenchStore'
 
 const props = withDefaults(
   defineProps<{
+    terminalId?: string
     hostAlias: string
     dockerContainer?: string
     sudo?: boolean
@@ -168,7 +169,8 @@ function connectTerminal(password?: string) {
     term.writeln(`\x1b[36m正在建立终端会话通道...\x1b[0m`)
   }
 
-  const wsUrl = `ws://127.0.0.1:8000/ws/terminal/${encodeURIComponent(props.hostAlias)}`
+  const terminalQuery = props.terminalId ? `?terminal_id=${encodeURIComponent(props.terminalId)}` : ''
+  const wsUrl = `ws://127.0.0.1:8000/ws/terminal/${encodeURIComponent(props.hostAlias)}${terminalQuery}`
   ws = new WebSocket(wsUrl)
 
   ws.onopen = () => {
@@ -325,6 +327,20 @@ function handleResize() {
   }
 }
 
+function refreshViewport() {
+  handleResize()
+}
+
+function close() {
+  if (ws) {
+    ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null
+    ws.close()
+    ws = null
+  }
+  isConnecting.value = false
+  isConnected.value = false
+}
+
 function sendData(data: string) {
   if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(
@@ -361,6 +377,8 @@ defineExpose({
   interrupt,
   clearScreen,
   focus,
+  refreshViewport,
+  close,
   cols: currentCols,
   rows: currentRows,
   isConnected,
@@ -433,11 +451,7 @@ onUnmounted(() => {
     resizeObserver.disconnect()
     resizeObserver = null
   }
-  if (ws) {
-    ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null
-    ws.close()
-    ws = null
-  }
+  close()
   if (term) {
     term.dispose()
     term = null
@@ -452,12 +466,6 @@ watch(resolvedColorScheme, (newScheme) => {
   }
 })
 
-watch(
-  () => [props.hostAlias, props.dockerContainer, props.sudo],
-  () => {
-    connectTerminal()
-  }
-)
 </script>
 
 <template>

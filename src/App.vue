@@ -63,14 +63,16 @@ onUnmounted(() => {
       <div class="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden relative">
         <main class="flex-1 min-h-0 overflow-hidden">
           <HostsHubView v-if="store.activePage === 'P0_HOSTS'" />
-          <TerminalWorkbenchView v-else-if="store.activePage === 'P1_WORKBENCH'" />
-          <MetricsProcessView v-else-if="store.activePage === 'P2_METRICS_PROCESS'" />
-          <FileManagerView v-else-if="store.activePage === 'P3_FILES'" />
-          <CommandIntelView v-else-if="store.activePage === 'P4_COMMANDS'" />
-          <DockerStudioView v-else-if="store.activePage === 'P5_DOCKER'" />
-          <SystemdManagerView v-else-if="store.activePage === 'P6_SYSTEMD'" />
-          <CronManagerView v-else-if="store.activePage === 'P7_CRON'" />
-          <FirewallSecurityView v-else-if="store.activePage === 'P8_FIREWALL'" />
+          <KeepAlive v-if="hasConnectedHost">
+            <TerminalWorkbenchView v-if="store.activePage === 'P1_WORKBENCH'" />
+          </KeepAlive>
+          <MetricsProcessView v-if="store.activePage === 'P2_METRICS_PROCESS'" />
+          <FileManagerView v-if="store.activePage === 'P3_FILES'" />
+          <CommandIntelView v-if="store.activePage === 'P4_COMMANDS'" />
+          <DockerStudioView v-if="store.activePage === 'P5_DOCKER'" />
+          <SystemdManagerView v-if="store.activePage === 'P6_SYSTEMD'" />
+          <CronManagerView v-if="store.activePage === 'P7_CRON'" />
+          <FirewallSecurityView v-if="store.activePage === 'P8_FIREWALL'" />
         </main>
       </div>
 

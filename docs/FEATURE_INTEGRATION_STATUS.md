@@ -46,7 +46,7 @@
 | **真实 PTY 终端通信** | `RealXtermTerminal.vue` | `WS /ws/terminal/{host_alias}` | xterm 键盘输入经 `stdin` 帧传到后端 SSH PTY，远端输出经 `stdout` 帧回显；这条链路与前端本地命令历史相互独立。 |
 | **首帧握手与动态认证** | `RealXtermTerminal.vue` | WS 首帧 `action: "auth"` | 携带 `cols`、`rows`、`term` 及内存临时密码/私钥口令，后端调用 `conn.create_process` 分配伪终端。 |
 | **终端视口动态尺寸同步** | `RealXtermTerminal.vue` | WS 帧 `action: "resize"` | 监听容器与窗口 Resize，发送实际列数/行数，后端驱动 Linux 内核 `change_terminal_size` 刷新。 |
-| **同主机双栏终端** | `TerminalWorkbenchView.vue` | 两个独立的 WS 会话 | 打开分屏后两个 xterm 实例均连接当前主机。未实现跨主机分屏、广播输入；页面切换后组件卸载，连接会关闭。 |
+| **同主机双栏终端** | `TerminalWorkbenchView.vue` | 两个独立的 WS 会话 | 打开分屏后两个 xterm 实例均连接当前主机。P1 工作台通过 KeepAlive 保活，页面切换和主机 Tab 切换只隐藏终端；关闭主机标签或取消分屏时才销毁对应 WS 会话。未实现跨主机分屏、广播输入。 |
 
 工作台的 AI 建议执行按钮会调用真实 xterm 的 `sendCommand`，因此该入口在 WebSocket 已连接时可向远端发命令；随后调用的 `executeTerminalCommand` 仅追加本地命令历史。高危命令正则仅覆盖该按钮路径，用户在 xterm 中直接键入的命令不经过这段拦截。
 

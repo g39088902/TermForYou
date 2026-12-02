@@ -156,6 +156,7 @@ async function confirmRemove(name: string, running: boolean) {
       <div class="h-[420px] flex min-h-0">
         <RealXtermTerminal
           :key="`${execTarget.hostAlias}/${execTarget.containerId}/${execTarget.sudo}`"
+          :terminal-id="`${execTarget.hostAlias}:${execTarget.containerId}:${execTarget.sudo}:exec`"
           :host-alias="execTarget.hostAlias"
           :docker-container="execTarget.containerId"
           :sudo="execTarget.sudo"

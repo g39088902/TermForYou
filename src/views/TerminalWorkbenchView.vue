@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, reactive, watch, nextTick, onActivated } from 'vue'
 import {
+  store,
   currentHost,
   executeTerminalCommand
 } from '@/stores/workbenchStore'
+import type { ServerHost } from '@/types'
 import RealXtermTerminal from '@/components/terminal/RealXtermTerminal.vue'
 import {
   Terminal,
@@ -31,7 +33,20 @@ const DEEPSEEK_SYSTEM_PROMPT = `你是一个专业的 Linux 运维与 Shell 命�
 示例输入：查内存最高前5的进程
 示例 JSON 输出：{"command": "ps aux --sort=-%mem | head -n 6", "explanation": "按物理内存占用率降序排序并展示前 5 个进程"}`
 
-const splitPaneMode = ref(false)
+type PaneTarget = 'main' | 'secondary'
+type TerminalInstance = InstanceType<typeof RealXtermTerminal>
+
+interface HostTerminalRefs {
+  main: TerminalInstance | null
+  secondary: TerminalInstance | null
+}
+
+// 每个已打开主机独立保留终端运行时；页面切换和主机 Tab 切换只改变可见性。
+const splitPaneByHost = reactive<Record<string, boolean>>({})
+const activePaneByHost = reactive<Record<string, PaneTarget>>({})
+const hostTerminalRefs = new Map<string, HostTerminalRefs>()
+const mountedHostIds = reactive(new Set<string>())
+
 const highRiskBlockedCmd = ref('')
 // 终端吸附整行后的余量：下半部分由下方 AI Copilot 栏承担（上半部分由终端状态栏承担）
 const copilotSlack = ref(0)
@@ -40,11 +55,65 @@ function onTerminalSlack(v: { top: number; bottom: number }) {
   if (next !== copilotSlack.value) copilotSlack.value = next
 }
 
-const activeTargetPane = ref<'main' | 'secondary'>('main')
+function ensureHostTerminal(hostId: string) {
+  if (!hostId || !store.openHostIds.includes(hostId)) return
+  mountedHostIds.add(hostId)
+  if (!hostTerminalRefs.has(hostId)) {
+    hostTerminalRefs.set(hostId, { main: null, secondary: null })
+  }
+}
 
-// 终端组件实例引用
-const mainTerminalRef = ref<InstanceType<typeof RealXtermTerminal> | null>(null)
-const secondaryTerminalRef = ref<InstanceType<typeof RealXtermTerminal> | null>(null)
+function setHostTerminalRef(hostId: string, pane: PaneTarget, value: unknown) {
+  if (!store.openHostIds.includes(hostId)) return
+  const refs = hostTerminalRefs.get(hostId) ?? { main: null, secondary: null }
+  refs[pane] = (value as TerminalInstance | null) ?? null
+  hostTerminalRefs.set(hostId, refs)
+}
+
+function setActivePane(hostId: string, pane: PaneTarget) {
+  activePaneByHost[hostId] = pane
+}
+
+const renderHosts = computed(() => store.openHostIds
+  .map((hostId) => store.hosts.find((host) => host.id === hostId))
+  .filter((host): host is ServerHost => !!host && mountedHostIds.has(host.id)))
+
+watch(
+  () => store.activeHostId,
+  (hostId) => {
+    ensureHostTerminal(hostId)
+    void refreshActiveTerminal()
+  },
+  { immediate: true }
+)
+
+watch(
+  () => [...store.openHostIds],
+  (openHostIds) => {
+    const openHostIdSet = new Set(openHostIds)
+    for (const hostId of [...mountedHostIds]) {
+      if (openHostIdSet.has(hostId)) continue
+      mountedHostIds.delete(hostId)
+      hostTerminalRefs.delete(hostId)
+      delete splitPaneByHost[hostId]
+      delete activePaneByHost[hostId]
+    }
+  },
+  { immediate: true, flush: 'sync' }
+)
+
+async function refreshActiveTerminal() {
+  await nextTick()
+  requestAnimationFrame(() => {
+    const terminal = getActiveTerminal()
+    terminal?.refreshViewport()
+    if (store.activePage === 'P1_WORKBENCH') terminal?.focus()
+  })
+}
+
+onActivated(() => {
+  void refreshActiveTerminal()
+})
 
 // 自然语言 AI 生成命令状态
 const aiPromptInput = ref('')
@@ -122,9 +191,20 @@ function clearDeepseekKey() {
 }
 
 function getActiveTerminal() {
-  return (splitPaneMode.value && activeTargetPane.value === 'secondary')
-    ? secondaryTerminalRef.value
-    : mainTerminalRef.value
+  const hostId = currentHost.value.id
+  const pane = activePaneByHost[hostId] ?? 'main'
+  return hostTerminalRefs.get(hostId)?.[pane] ?? null
+}
+
+function toggleSplitPane() {
+  const hostId = currentHost.value.id
+  const next = !splitPaneByHost[hostId]
+  if (!next) {
+    hostTerminalRefs.get(hostId)?.secondary?.close()
+    activePaneByHost[hostId] = 'main'
+  }
+  splitPaneByHost[hostId] = next
+  void refreshActiveTerminal()
 }
 
 function forceExecuteHighRisk() {
@@ -287,16 +367,16 @@ function applyAiCommand() {
           <div class="flex items-center gap-2">
             <button
               type="button"
-              @click="splitPaneMode = !splitPaneMode"
+              @click="toggleSplitPane"
               :class="[
                 'flex items-center gap-1 px-2.5 py-1 rounded text-[11px] border cursor-pointer transition',
-                splitPaneMode
+                splitPaneByHost[currentHost.id]
                   ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
                   : 'bg-slate-800 text-slate-300 border-slate-700 hover:text-white'
               ]"
             >
               <Columns2 class="w-3 h-3" />
-              <span>{{ splitPaneMode ? '取消分屏' : '双栏分屏' }}</span>
+              <span>{{ splitPaneByHost[currentHost.id] ? '取消分屏' : '双栏分屏' }}</span>
             </button>
           </div>
         </div>
@@ -333,26 +413,37 @@ function applyAiCommand() {
 
         <!-- 终端输出内容区 (严格 min-h-0，绝不产生物理重叠溢出) -->
         <div class="flex-1 flex min-h-0 overflow-hidden relative">
-          <!-- 主终端 -->
-          <RealXtermTerminal
-            ref="mainTerminalRef"
-            :host-alias="currentHost.id"
-            :external-slack="copilotSlack"
-            @slack="onTerminalSlack"
-            class="flex-1 min-h-0 min-w-0"
-          />
-
-          <!-- 分屏终端 #2 -->
           <div
-            v-if="splitPaneMode"
-            class="w-1/2 border-l border-slate-800 flex flex-col min-h-0 min-w-0"
+            v-for="host in renderHosts"
+            :key="host.id"
+            v-show="host.id === currentHost.id"
+            class="flex-1 flex min-h-0 min-w-0"
           >
+            <!-- 主终端：terminalId 与主机绑定，切页和切主机仅隐藏，不重建 -->
             <RealXtermTerminal
-              ref="secondaryTerminalRef"
-              :host-alias="currentHost.id"
+              :ref="(el) => setHostTerminalRef(host.id, 'main', el)"
+              :terminal-id="`${host.id}:main`"
+              :host-alias="host.id"
               :external-slack="copilotSlack"
+              @slack="onTerminalSlack"
+              @mousedown="setActivePane(host.id, 'main')"
               class="flex-1 min-h-0 min-w-0"
             />
+
+            <!-- 分屏终端 #2：每个主机独立保留分屏状态 -->
+            <div
+              v-if="splitPaneByHost[host.id]"
+              class="w-1/2 border-l border-slate-800 flex flex-col min-h-0 min-w-0"
+            >
+              <RealXtermTerminal
+                :ref="(el) => setHostTerminalRef(host.id, 'secondary', el)"
+                :terminal-id="`${host.id}:secondary`"
+                :host-alias="host.id"
+                :external-slack="copilotSlack"
+                @mousedown="setActivePane(host.id, 'secondary')"
+                class="flex-1 min-h-0 min-w-0"
+              />
+            </div>
           </div>
         </div>
 
