@@ -17,6 +17,7 @@ from models import (
     FirewallRuleDeletePayload,
 )
 from process_manager import PROCESS_LIST_CODE, PROCESS_SIGNAL_CODE
+from git_service import REMOTE_GIT_STATUS_SCRIPT, normalize_git_status_result
 
 # 远端极简采集脚本，优先 python3，其次 awk/sh
 REMOTE_COLLECT_SCRIPT = r'''python3 -c '
@@ -1061,7 +1062,11 @@ class HostMetricsService:
             return json.loads(lines[-1])
         except Exception as e:
             self._connections.pop(host_alias, None)
-            return {"status": "error", "message": str(e)}
+            return {
+                "status": "error",
+                "error_type": "timeout" if isinstance(e, (asyncio.TimeoutError, TimeoutError)) else "connection_error",
+                "message": str(e),
+            }
 
     async def _cron_mutation(self, host_alias: str, payload: Dict[str, Any], timeout: float = 12.0) -> Dict[str, Any]:
         """执行 Crontab 读写/试运行脚本，所有用户输入通过 JSON Base64 传递。"""
@@ -2056,6 +2061,25 @@ except Exception as exc:
             self._connections.pop(host_alias, None)
             return {"status": "error", "message": str(e)}
 
+    async def get_git_status(
+        self,
+        host_alias: str,
+        path: str = "~",
+        history_limit: int = 50,
+    ) -> Dict[str, Any]:
+        """只读采集远端 Git 仓库分支、工作区状态与当前 HEAD 历史。"""
+        try:
+            limit = max(1, min(100, int(history_limit)))
+        except (TypeError, ValueError):
+            limit = 50
+        result = await self._run_remote_json_script(
+            host_alias,
+            REMOTE_GIT_STATUS_SCRIPT,
+            {"path": path, "history_limit": limit},
+            timeout=30.0,
+        )
+        return normalize_git_status_result(result, cwd=path, history_limit=limit)
+
     async def list_directory(self, host_alias: str, path: str = "~", show_hidden: bool = True) -> Dict[str, Any]:
         """列出远端指定目录的真实文件列表与权限/大小/所有者/磁盘空间信息"""
         script = r'''
@@ -2767,15 +2791,8 @@ def run_chmod(with_sudo):
 try:
     run_chmod(use_sudo)
 except Exception as e:
-    if not use_sudo:
-        try:
-            run_chmod(True)
-        except Exception as e2:
-            print(json.dumps({'status': 'error', 'message': f'修改权限失败: {str(e2)}'}))
-            sys.exit(0)
-    else:
-        print(json.dumps({'status': 'error', 'message': f'修改权限失败: {str(e)}'}))
-        sys.exit(0)
+    print(json.dumps({'status': 'error', 'message': f'修改权限失败: {str(e)}'}))
+    sys.exit(0)
 
 st = os.stat(target_path)
 perm_sym = stat.filemode(st.st_mode)

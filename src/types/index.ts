@@ -113,6 +113,56 @@ export interface DiskUsageItem {
   percent: number
 }
 
+export type GitChangeKind =
+  | 'added'
+  | 'modified'
+  | 'deleted'
+  | 'renamed'
+  | 'conflict'
+  | 'typeChanged'
+  | 'unknown'
+
+export interface GitRepositoryInfo {
+  root: string
+  branch: string | null
+  detached: boolean
+  head: string | null
+  empty: boolean
+}
+
+export interface GitChangeEntry {
+  path: string
+  originalPath?: string
+  indexStatus: string
+  worktreeStatus: string
+  kind: GitChangeKind
+}
+
+export interface GitHistoryEntry {
+  hash: string
+  parents: string[]
+  graph: string
+  author: string
+  timestamp: number
+  subject: string
+}
+
+export interface GitStatusResponse {
+  status: 'ok' | 'not_repository' | 'error'
+  cwd: string
+  isRepository: boolean
+  repository?: GitRepositoryInfo
+  changes: GitChangeEntry[]
+  history: GitHistoryEntry[]
+  truncated: {
+    changes: boolean
+    history: boolean
+  }
+  warnings: string[]
+  errorKind?: string
+  message?: string
+}
+
 export type ProcessSignal = 'SIGTERM' | 'SIGKILL'
 
 export interface ProcessActionResponse {

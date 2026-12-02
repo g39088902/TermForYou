@@ -1427,6 +1427,15 @@ watch(
     ++inspectionRequestVersion
     ++processRequestVersion
     ++processHostVersion
+    ++fileDirectoryRequestVersion
+    ++diskUsageRequestVersion
+    ++singleDirSizeHostVersion
+    store.files = []
+    store.filesError = ''
+    store.filesLoading = false
+    clearDirectoryDiskUsage()
+    store.dirSizes = {}
+    store.calculatingDirs = []
     store.processes = []
     store.processesError = ''
     store.processesLoading = !!newId
@@ -1471,28 +1480,45 @@ if (typeof window !== 'undefined') {
   loadSshHostsFromBackend()
 }
 
+let fileDirectoryRequestVersion = 0
+let diskUsageRequestVersion = 0
+let singleDirSizeHostVersion = 0
+
+function clearDirectoryDiskUsage() {
+  store.dirDiskUsage.loading = false
+  store.dirDiskUsage.cwd = ''
+  store.dirDiskUsage.totalBytes = 0
+  store.dirDiskUsage.items = []
+}
+
 // 实时从远端服务器拉取指定目录的文件列表
 export async function fetchRemoteDirectory(path?: string, analyzeDu = true): Promise<boolean> {
   const hostId = store.activeHostId
   if (!hostId) return false
 
   const targetPath = path || currentHost.value.currentCwd || '~'
+  const requestVersion = ++fileDirectoryRequestVersion
   store.filesLoading = true
   store.filesError = ''
+  if (targetPath !== currentHost.value.currentCwd) {
+    clearDirectoryDiskUsage()
+  }
 
   try {
     const url = `http://127.0.0.1:8000/api/v1/ssh/files/${encodeURIComponent(hostId)}/list?path=${encodeURIComponent(targetPath)}&show_hidden=${store.showHiddenFiles}`
     const res = await fetch(url)
+    if (requestVersion !== fileDirectoryRequestVersion || store.activeHostId !== hostId) return false
     if (!res.ok) {
       store.filesError = `读取目录失败 (HTTP ${res.status})`
       return false
     }
     const data = await res.json()
+    if (requestVersion !== fileDirectoryRequestVersion || store.activeHostId !== hostId) return false
     if (data.status === 'ok') {
       currentHost.value.currentCwd = data.cwd || targetPath
       store.files = Array.isArray(data.files) ? data.files : []
       if (analyzeDu && store.autoCalculateDirSizes) {
-        fetchDirectoryDiskUsage(data.cwd || targetPath)
+        void fetchDirectoryDiskUsage(data.cwd || targetPath)
       }
       return true
     } else {
@@ -1501,10 +1527,14 @@ export async function fetchRemoteDirectory(path?: string, analyzeDu = true): Pro
       return false
     }
   } catch {
-    store.filesError = '无法连接后端服务读取远程目录'
+    if (requestVersion === fileDirectoryRequestVersion && store.activeHostId === hostId) {
+      store.filesError = '无法连接后端服务读取远程目录'
+    }
     return false
   } finally {
-    store.filesLoading = false
+    if (requestVersion === fileDirectoryRequestVersion && store.activeHostId === hostId) {
+      store.filesLoading = false
+    }
   }
 }
 
@@ -1514,14 +1544,19 @@ export async function fetchDirectoryDiskUsage(path?: string) {
   if (!hostId) return
 
   const targetPath = path || currentHost.value.currentCwd || '~'
+  const requestVersion = ++diskUsageRequestVersion
   store.dirDiskUsage.loading = true
   try {
     const url = `http://127.0.0.1:8000/api/v1/ssh/files/${encodeURIComponent(hostId)}/du?path=${encodeURIComponent(targetPath)}`
     const res = await fetch(url)
+    if (requestVersion !== diskUsageRequestVersion || store.activeHostId !== hostId) return
     if (!res.ok) return
     const data = await res.json()
+    if (requestVersion !== diskUsageRequestVersion || store.activeHostId !== hostId) return
     if (data.status === 'ok') {
-      store.dirDiskUsage.cwd = data.cwd || targetPath
+      const resolvedCwd = data.cwd || targetPath
+      if (currentHost.value.currentCwd && resolvedCwd !== currentHost.value.currentCwd) return
+      store.dirDiskUsage.cwd = resolvedCwd
       store.dirDiskUsage.totalBytes = data.totalBytes || 0
       store.dirDiskUsage.items = Array.isArray(data.items) ? data.items : []
       if (data.dirSizes && typeof data.dirSizes === 'object') {
@@ -1531,7 +1566,9 @@ export async function fetchDirectoryDiskUsage(path?: string) {
   } catch {
     // ignore
   } finally {
-    store.dirDiskUsage.loading = false
+    if (requestVersion === diskUsageRequestVersion && store.activeHostId === hostId) {
+      store.dirDiskUsage.loading = false
+    }
   }
 }
 
@@ -1540,6 +1577,7 @@ export async function fetchSingleDirSize(dirPath: string, sudo = false): Promise
   const hostId = store.activeHostId
   if (!hostId || !dirPath) return null
 
+  const hostVersion = singleDirSizeHostVersion
   if (!store.calculatingDirs.includes(dirPath)) {
     store.calculatingDirs.push(dirPath)
   }
@@ -1550,8 +1588,10 @@ export async function fetchSingleDirSize(dirPath: string, sudo = false): Promise
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ path: dirPath, sudo })
     })
+    if (hostVersion !== singleDirSizeHostVersion || store.activeHostId !== hostId) return null
     if (!res.ok) return null
     const data = await res.json()
+    if (hostVersion !== singleDirSizeHostVersion || store.activeHostId !== hostId) return null
     if (data.status === 'ok' && typeof data.sizeBytes === 'number') {
       store.dirSizes[dirPath] = data.sizeBytes
       return data.sizeBytes
@@ -1559,9 +1599,11 @@ export async function fetchSingleDirSize(dirPath: string, sudo = false): Promise
   } catch {
     // ignore
   } finally {
-    const idx = store.calculatingDirs.indexOf(dirPath)
-    if (idx !== -1) {
-      store.calculatingDirs.splice(idx, 1)
+    if (hostVersion === singleDirSizeHostVersion && store.activeHostId === hostId) {
+      const idx = store.calculatingDirs.indexOf(dirPath)
+      if (idx !== -1) {
+        store.calculatingDirs.splice(idx, 1)
+      }
     }
   }
   return null

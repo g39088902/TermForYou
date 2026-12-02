@@ -19,6 +19,7 @@ from models import (
     FirewallRuleCreatePayload,
     FirewallRuleDeletePayload,
     ShellHistoryResponse,
+    GitStatusResponse,
     CronTaskCreatePayload,
     CronTaskEnabledPayload,
     ProcessSignalPayload,
@@ -255,6 +256,22 @@ async def get_host_metrics(host_alias: str):
 # ==============================================================================
 # 远端服务器 SFTP / SSH 文件管理 API 路由组
 # ==============================================================================
+
+@app.get("/api/v1/ssh/files/{host_alias}/git/status", response_model=GitStatusResponse)
+async def get_remote_git_status(
+    host_alias: str,
+    path: str = "~",
+    history_limit: int = Query(default=50, ge=1, le=100),
+):
+    """只读获取远端 Git 仓库分支、工作区状态与当前 HEAD 提交历史。"""
+    if not find_host_by_alias(host_alias):
+        raise HTTPException(status_code=404, detail=f"未找到主机: {host_alias}")
+    return await metrics_service.get_git_status(
+        host_alias,
+        path=path,
+        history_limit=history_limit,
+    )
+
 
 @app.get("/api/v1/ssh/files/{host_alias}/list")
 async def list_remote_files(host_alias: str, path: str = "~", show_hidden: bool = True):

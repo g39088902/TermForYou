@@ -184,3 +184,46 @@ class ShellHistoryResponse(BaseModel):
     shellHistory: List[str] = []
     shellHistorySource: str = ""
     message: Optional[str] = None
+
+
+class GitRepositoryInfo(BaseModel):
+    root: Optional[str] = None
+    branch: Optional[str] = None
+    detached: bool = False
+    head: Optional[str] = None
+    empty: bool = False
+
+
+class GitChange(BaseModel):
+    path: str
+    originalPath: Optional[str] = None
+    indexStatus: str = " "
+    worktreeStatus: str = " "
+    kind: Literal["added", "modified", "deleted", "renamed", "conflict", "typeChanged", "unknown"] = "modified"
+
+
+class GitHistoryEntry(BaseModel):
+    hash: str
+    parents: List[str] = Field(default_factory=list)
+    graph: str = ""
+    author: str = ""
+    timestamp: int = 0
+    subject: str = ""
+
+
+class GitTruncated(BaseModel):
+    changes: bool = False
+    history: bool = False
+
+
+class GitStatusResponse(BaseModel):
+    status: Literal["ok", "not_repository", "error"]
+    cwd: str = ""
+    isRepository: bool = False
+    repository: GitRepositoryInfo = Field(default_factory=GitRepositoryInfo)
+    changes: List[GitChange] = Field(default_factory=list)
+    history: List[GitHistoryEntry] = Field(default_factory=list)
+    truncated: GitTruncated = Field(default_factory=GitTruncated)
+    warnings: List[str] = Field(default_factory=list)
+    errorKind: Optional[str] = None
+    message: Optional[str] = None
