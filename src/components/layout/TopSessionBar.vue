@@ -7,7 +7,6 @@ import {
 import {
   Server,
   Plus,
-  Search,
   Sun,
   Moon,
   X
@@ -116,7 +115,7 @@ function closeHostTab(hostId: string, e: MouseEvent) {
       </div>
     </div>
 
-    <!-- 右侧：外观切换与全局 Cmd+K 命令面板 -->
+    <!-- 右侧：语言切换与外观切换 -->
     <div class="flex items-center gap-2">
       <!-- 中英文界面切换 -->
       <LanguageSwitcher />
@@ -157,18 +156,6 @@ function closeHostTab(hostId: string, e: MouseEvent) {
           </span>
           <span class="sr-only">当前自动模式（跟随系统），点击切换为白天模式</span>
         </span>
-      </button>
-
-      <button
-        type="button"
-        @click="store.commandPaletteOpen = true"
-        class="flex items-center gap-2 px-3 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-xs text-slate-300 transition cursor-pointer"
-      >
-        <Search class="w-3.5 h-3.5 text-cyan-400" />
-        <span>搜索或执行命令...</span>
-        <kbd class="px-1.5 py-0.5 text-[10px] font-mono bg-slate-800 text-slate-400 rounded border border-slate-700">
-          ⌘K
-        </kbd>
       </button>
     </div>
   </header>

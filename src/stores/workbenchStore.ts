@@ -79,14 +79,6 @@ export const store = reactive({
   dirSizes: {} as Record<string, number>, // 缓存各目录绝对路径对应的真实磁盘占用 (bytes)
   calculatingDirs: [] as string[], // 当前正在单独计算体积的目录路径
 
-  // 全局命令面板 (Cmd+K) 与参数化命令执行弹窗控制
-  commandPaletteOpen: false,
-  paramModal: {
-    open: false,
-    snippet: null as SavedSnippet | null,
-    values: {} as Record<string, string>
-  },
-
   // 服务器主机池 (初始为空，从后端 ~/.ssh/config 异步加载真实配置)
   hosts: [] as ServerHost[],
 
@@ -1731,22 +1723,6 @@ export function executeTerminalCommand(cmd: string, switchToWorkbench = false) {
   }
 
   showToast(`已在终端执行: ${trimmed}`)
-}
-
-// 打开参数化命令执行弹窗
-export function triggerSnippetExecution(snippet: SavedSnippet) {
-  if (snippet.variables.length === 0) {
-    executeTerminalCommand(snippet.commandTemplate)
-    snippet.usageCount++
-    return
-  }
-  const initVals: Record<string, string> = {}
-  for (const v of snippet.variables) {
-    initVals[v.name] = v.defaultValue
-  }
-  store.paramModal.snippet = snippet
-  store.paramModal.values = initVals
-  store.paramModal.open = true
 }
 
 // 将自动提炼的候选模板一键转正加入「常用命令库」

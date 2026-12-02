@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, watch } from 'vue'
+import { watch } from 'vue'
 import { store, hasConnectedHost } from '@/stores/workbenchStore'
 import TopSessionBar from '@/components/layout/TopSessionBar.vue'
 import MiniHudBar from '@/components/layout/MiniHudBar.vue'
 import SidebarNav from '@/components/layout/SidebarNav.vue'
 import FileEditorDrawer from '@/components/layout/FileEditorDrawer.vue'
-import CommandPaletteModal from '@/components/layout/CommandPaletteModal.vue'
 
 import HostsHubView from '@/views/HostsHubView.vue'
 import TerminalWorkbenchView from '@/views/TerminalWorkbenchView.vue'
@@ -19,13 +18,6 @@ import FirewallSecurityView from '@/views/FirewallSecurityView.vue'
 
 import { CheckCircle2 } from 'lucide-vue-next'
 
-function handleGlobalKeydown(e: KeyboardEvent) {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-    e.preventDefault()
-    store.commandPaletteOpen = !store.commandPaletteOpen
-  }
-}
-
 // 路由安全看门狗：如果用户未连接任何服务器，强制停留在主机连接池 P0_HOSTS
 watch(
   () => [hasConnectedHost.value, store.activePage],
@@ -36,14 +28,6 @@ watch(
   },
   { immediate: true }
 )
-
-onMounted(() => {
-  window.addEventListener('keydown', handleGlobalKeydown)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', handleGlobalKeydown)
-})
 </script>
 
 <template>
@@ -90,8 +74,5 @@ onUnmounted(() => {
       <CheckCircle2 class="w-4 h-4 text-emerald-400 shrink-0" />
       <span>{{ store.toastMessage }}</span>
     </div>
-
-    <!-- 全局原生 <dialog> 模态框组 (Cmd+K 面板 & 参数化命令填参弹窗) -->
-    <CommandPaletteModal />
   </div>
 </template>

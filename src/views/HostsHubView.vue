@@ -146,21 +146,13 @@ onMounted(() => {
   <div class="p-6 space-y-6 overflow-y-auto h-full">
     <!-- 顶部横幅与控制中心 -->
     <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-slate-900/90 border border-slate-800 rounded-xl p-4 shadow-lg">
-      <div class="space-y-1">
-        <h1 class="text-lg font-bold text-slate-100 flex items-center gap-2 flex-wrap">
-          <Server class="w-5 h-5 text-cyan-400" />
-          <span>主机连接池</span>
-          <span class="text-xs px-2 py-0.5 rounded-full bg-cyan-950/80 text-cyan-300 border border-cyan-800/60 font-normal">
-            按手动连接次数降序
-          </span>
-          <span class="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 font-mono">
-            共 {{ store.hosts.length }} 台主机
-          </span>
-        </h1>
-        <p class="text-xs text-slate-400">
-          本地 ~/.ssh/config 真实服务器配置池；持久删除将同步写回配置文件并安全备份，未连接服务器时其他功能导航将保持锁定。
-        </p>
-      </div>
+      <h1 class="text-lg font-bold text-slate-100 flex items-center gap-2 flex-wrap">
+        <Server class="w-5 h-5 text-cyan-400" />
+        <span>主机连接池</span>
+        <span class="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 font-mono">
+          共 {{ store.hosts.length }} 台主机
+        </span>
+      </h1>
 
       <!-- 探测控制与全量操作栏 -->
       <div class="flex items-center gap-3 flex-wrap">
