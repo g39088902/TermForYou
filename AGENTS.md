@@ -6,10 +6,11 @@
 
 ## 1. 架构红线
 
-1. **零凭据持久化**
-   - 严禁把明文密码、私钥口令写入 SQLite、本地文件、环境变量、LocalStorage / IndexedDB。
-   - 密码仅存后端内存字典（`metrics_service.set_credential`）或前端会话内存，重启/刷新即失效。
-   - LocalStorage 只允许存非敏感偏好（现有：`color-scheme`、`termforyou_auto_probe`、`termforyou_file_bookmarks`、`termforyou_locale`）。
+1. **SSH 凭据零持久化**
+   - 严禁把 SSH 密码、私钥口令写入任何持久化介质：SQLite、本地文件、环境变量、LocalStorage / IndexedDB。
+   - SSH 密码仅存后端内存字典（`metrics_service.set_credential`）或前端会话内存，重启/刷新即失效。
+   - LocalStorage 只允许存非敏感偏好（现有：`color-scheme`、`termforyou_auto_probe`、`termforyou_file_bookmarks`、`termforyou_locale`、`termforyou_host_stats`）。
+   - **唯一例外**：用户自备的 DeepSeek API Key（`termforyou_deepseek_api_key`），只用于浏览器直连 `api.deepseek.com`，不得进后端、不得进日志。这条例外**不得**扩展到任何 SSH 密码或私钥口令；新增其它第三方 Key 前必须先改本节。
 2. **原生 SSH 配置优先**
    - 唯一主机来源是本机 `~/.ssh/config`，新增/修改/删除必须写回该文件。
    - 写入主机块时 **`User` 必须在 `HostName` 之前**。
@@ -29,8 +30,8 @@
 | :--- | :--- |
 | 前端 | Vue 3 + Vite 6 + Tailwind CSS v4 + TypeScript；状态是 `src/stores/workbenchStore.ts` 中的 `reactive` 单例（**未使用 Pinia**） |
 | 终端 | `@xterm/xterm` + `@xterm/addon-fit`（组件 `components/terminal/RealXtermTerminal.vue`） |
-| 后端 | Python 3.10+ FastAPI + `asyncssh`，标准库 `sqlite3` |
-| 存储 | `backend/termforyou.sqlite3`，目前仅 `host_stats`（连接次数、最后连接时间） |
+| 后端 | Python 3.10+ FastAPI + `asyncssh`；**无数据库**，进程内只保留内存字典 |
+| 存储 | 后端无状态；连接次数与最后连接时间存浏览器 `localStorage['termforyou_host_stats']` |
 
 ```
 前端 :5173 ──HTTP /api/v1/ssh/*──▶ FastAPI :8000 ──asyncssh──▶ 远端 Linux
@@ -50,7 +51,7 @@
 - `custom_key`：`~/.ssh/config` 显式配置了 `IdentityFile`。
 - `default_key`：未配置 `IdentityFile`，但默认密钥或 `ssh-agent` 握手成功。
 - `password`：免密被拒（`auth_failed`）或通过临时密码握手成功。
-- 前端标签：初始「免密/密码认证」→ 探测后「默认密钥」或「密码认证」。
+- 前端徽章：`ServerHost.authTag` 存 code（`auto` → 探测后 `default_key` / `password` / `custom_key`，手工新增为 `custom`），文案在 `src/i18n` 的 `hosts.authTag.*`。**禁止把已翻译文案写进 state**，否则切英文后卡片上会残留中文。
 
 ### 3.2 终端视口
 - 行数按真实 DOM 行高（≥ 18.5px）取整铺满可用高度，分数余量由状态栏/Copilot 栏吸收，不得截断最后一行。

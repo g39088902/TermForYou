@@ -2,6 +2,12 @@
 
 > **更新时间**：2026-11-12
 > **文档定位**：按当前代码调用链盘点前后端已接线功能、只读接线功能和假数据/假操作。这里的“已接线”指前端确实调用了对应后端接口，不代表已对每台目标主机完成实机验收。
+>
+> ⚠️ **2026-12-04 复核：本文已部分过期，不要直接当作事实来源。** 已确认与代码不符的点：
+> - 后端**已无数据库**（既无 `backend/termforyou.sqlite3`，也无 `db.py`）。连接次数与最后连接时间改存浏览器 `localStorage['termforyou_host_stats']`；`POST /api/v1/ssh/hosts/{host_alias}/connect` 端点已不存在，统计在前端本地累加。
+> - §3.1「AI Copilot 纯前端模拟」已不成立：`TerminalWorkbenchView.vue` 现由浏览器直连 `https://api.deepseek.com/chat/completions`（`deepseek-flash`），Key 存 `localStorage['termforyou_deepseek_api_key']`，不经后端。
+> - §3.2 提到的 `INITIAL_HISTORY_LINES`、`runLlmSemanticPolish` 已从代码移除；`GET /api/v1/ssh/history/{host_alias}` 会真实采集远端 shell 历史。
+> - 事实以 `docs/PRD.md` 与 `AGENTS.md` 为准。本文件需按当前代码整体重审后再用。
 
 ---
 
@@ -22,19 +28,19 @@
 ## 二、 已经与后端真实联调实装的功能 (Real Backend Integration)
 
 ### 2.1 主机资产与认证体系 (`P0_HOSTS`)
-*主机来自本机 `~/.ssh/config`，连接统计来自 SQLite；密码只进入后端进程内存。*
+*主机来自本机 `~/.ssh/config`，连接统计来自浏览器 `localStorage`；密码只进入后端进程内存。*
 
 | 功能点 | 前端位置 | 后端端点 / 协议 | 实装说明与底层机制 |
 | :--- | :--- | :--- | :--- |
-| **原生 SSH 配置感知与读取** | `HostsHubView.vue`<br>`workbenchStore.ts` | `GET /api/v1/ssh/hosts` | 解析宿主机 `~/.ssh/config`，结合 SQLite `host_stats` 读取累计连接次数与最近连接时间降序排列。 |
+| **原生 SSH 配置感知与读取** | `HostsHubView.vue`<br>`workbenchStore.ts` | `GET /api/v1/ssh/hosts` | 解析宿主机 `~/.ssh/config`；前端再按浏览器 `localStorage['termforyou_host_stats']` 里的累计连接次数与最近连接时间降序排列。 |
 | **新增/同别名覆盖主机配置** | `HostsHubView.vue` | `POST /api/v1/ssh/hosts` | 后端写回宿主机 `~/.ssh/config`。前端新增函数即使请求失败仍会插入本地列表并继续探测，不能把列表出现新主机视为写入成功。 |
-| **持久化物理删除主机** | `HostsHubView.vue` | `DELETE /api/v1/ssh/hosts/{host_alias}` | 从 `~/.ssh/config` 移除 Host 块（自动生成 `.bak` 备份），同步清理 SQLite 连接统计与内存会话。 |
+| **持久化物理删除主机** | `HostsHubView.vue` | `DELETE /api/v1/ssh/hosts/{host_alias}` | 从 `~/.ssh/config` 移除 Host 块（自动生成 `.bak` 备份）；前端另外清理 localStorage 连接统计与内存会话。 |
 | **单台主机连通性探测** | `HostsHubView.vue` | `POST /api/v1/ssh/probe/{host_alias}` | 真实 TCP 握手测算 RTT 延时、抓取 SSH Banner、识别开机状态，并检测密码/密钥认证合法性。 |
 | **全量主机批量并发探测** | `HostsHubView.vue` | `POST /api/v1/ssh/probe-all` | `asyncio.gather` 并发探测全部服务器连通性，并自动为在线主机并行拉取轻量性能指标。 |
 | **定时自动探活轮询** | `workbenchStore.ts` | `POST /api/v1/ssh/probe-all` | 前端每 30 秒轮询，可用 `localStorage` 中的非敏感偏好关闭；浏览器标签隐藏时跳过该次轮询。 |
 | **认证方式智能推导 (三态)** | `workbenchStore.ts` | 后端响应字段 `auth_method` | 动态识别 `custom_key`（特定密钥）、`default_key`（默认密钥/Agent免密）、`password`（密码认证）。 |
 | **内存临时密码流** | `HostsHubView.vue` | `POST /api/v1/ssh/credentials/{host_alias}` | 前端弹窗提交密码，后端 `metrics_service` 内存保存并重探。前端刷新清除输入框内的密码，但**不会清除仍在运行的后端内存密码**；后端重启才清除。 |
-| **手动连接计数统计** | `workbenchStore.ts` | `POST /api/v1/ssh/hosts/{host_alias}/connect` | 点击连接会请求后端累加 SQLite 统计；请求异常时前端也会临时累加显示，因此该数值可能仅是本地状态。WebSocket 建连成功时后端还会记录一次。 |
+| **手动连接计数统计** | `workbenchStore.ts` | 无后端端点（前端本地累加） | 点击连接只在前端 `localStorage` 累加次数与最后连接时间；后端 `/hosts/{alias}/connect` 端点已移除。 |
 
 ---
 
@@ -130,6 +136,8 @@
 > 下列功能在 UI 上具备交互控件，但**未对接真实后端接口**，主要表现为：写死在前端 Store 的初始 Demo 数据、通过 `setTimeout` 伪造延时响应、或调用前端本地函数 `executeTerminalCommand` 仅记录命令，未真正发往远端 Linux 执行。
 
 ### 3.1 AI Copilot 自然语言命令生成 (`P1_WORKBENCH` 底部)
+
+> ⚠️ **本节已过期（2026-12-04）**：当前实现是浏览器直连 DeepSeek，见文首复核说明；下方描述仅保留作历史记录。
 - **当前状态**：🔴 **纯前端模拟**
 - **代码位置**：`src/views/TerminalWorkbenchView.vue` (`handleGenerateCommand`)
 - **假数据机制**：
@@ -142,6 +150,8 @@
 ---
 
 ### 3.2 历史命令提炼与常用命令资产库 (`P1_WORKBENCH` 侧边栏 & `P4_COMMANDS`)
+
+> ⚠️ **本节部分过期（2026-12-04）**：远端历史采集已接线（`GET /api/v1/ssh/history/{host_alias}`），`INITIAL_HISTORY_LINES` 与 `runLlmSemanticPolish` 已删除；下方关于“未读取远端历史”的描述不再成立。
 - **当前状态**：🔴 **初始样本与前端算法；无远端历史采集/模板持久化**
 - **代码位置**：`src/stores/workbenchStore.ts`、`src/services/commandExtractor.ts`、`src/views/CommandIntelView.vue`
 - **假数据机制**：
