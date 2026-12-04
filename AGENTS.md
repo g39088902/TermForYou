@@ -67,9 +67,10 @@
 
 ### 3.4 国际化（中 / 英）
 
-- 唯一入口是 `src/i18n`。新增文案：先加 `src/i18n/messages/zh.ts`，再补 `en.ts`；`en.ts` 的类型由 zh 结构推导，缺 key 或多 key 会让 `pnpm run build` 直接失败。
+- 唯一入口是 `src/i18n`。字典按域拆分：新增文案先加 `src/i18n/messages/zh/<域>.ts`，再补 `en/<域>.ts`（同名同域），最后在 `zh.ts` / `en.ts` 两个汇总入口各加一行。`en.ts` 的类型由 zh 结构推导，缺 key 或多 key 会让 `pnpm run build` 直接失败。
 - 组件模板、store、`title`、`aria-label`、`sr-only` 一律走 `t('group.key', params)`，不得写裸中文。存在性检查：`pnpm run i18n:scan`。
 - 计数文案在英文里写成 `{n} host|{n} hosts`，中文不写竖线；`t()` 按 `params.n` 选分支，不要手写三元。
+- 空字符串是合法译文（表示「这里不该有字」，例如英文不需要的尾随空格），`t()` 只在 key 不存在时才回退中文。
 - **不翻译远端数据**：命令输出、文件路径与文件名、容器名、服务名、日志正文、终端里的远端回显。这些是数据，翻译会破坏可复制性。
 - 切换语言只能调 `setLocale()`，它同步 `<html lang>`、`document.title` 与 `localStorage.termforyou_locale`；直接改 `locale` 会失同步。
 - 初始语言 = 用户显式选择 > 浏览器首选语言（`zh*` 归中文，其余归英文）。自动探测结果**不写盘**，用户没手动选过就一直跟随浏览器；`setLocale()` 即使目标语言与当前相同也要落盘（点自己正在用的语言同样算显式选择）。`index.html` 的预置脚本复制了同一套判定，改判定必须同步改那边。

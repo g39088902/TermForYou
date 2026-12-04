@@ -5,6 +5,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { KeyRound, RefreshCw } from 'lucide-vue-next'
 import { resolvedColorScheme } from '@/stores/workbenchStore'
+import { t } from '@/i18n'
 
 const props = withDefaults(
   defineProps<{
@@ -166,7 +167,7 @@ function connectTerminal(password?: string) {
 
   if (term) {
     term.reset()
-    term.writeln(`\x1b[36m正在建立终端会话通道...\x1b[0m`)
+    term.writeln(`\x1b[36m${t('terminal.connecting')}\x1b[0m`)
   }
 
   const terminalQuery = props.terminalId ? `?terminal_id=${encodeURIComponent(props.terminalId)}` : ''
@@ -220,7 +221,7 @@ function connectTerminal(password?: string) {
       } else if (msg.action === 'auth_required') {
         isConnecting.value = false
         needPassword.value = true
-        authErrorMsg.value = msg.payload || '需要输入 SSH 密码以继续连接'
+        authErrorMsg.value = msg.payload || t('terminal.passwordRequired')
         term?.writeln(`\r\n\x1b[33m${authErrorMsg.value}\x1b[0m\r\n`)
       }
     } catch {
@@ -239,13 +240,13 @@ function connectTerminal(password?: string) {
   ws.onerror = () => {
     isConnecting.value = false
     isConnected.value = false
-    term?.writeln('\r\n\x1b[31m终端服务通信异常，请确认后台服务正常运行 (http://127.0.0.1:8000)\x1b[0m\r\n')
+    term?.writeln(`\r\n\x1b[31m${t('terminal.backendDown')}\x1b[0m\r\n`)
   }
 
   ws.onclose = () => {
     isConnecting.value = false
     isConnected.value = false
-    term?.writeln('\r\n\x1b[33mSSH 会话已断开。\x1b[0m\r\n')
+    term?.writeln(`\r\n\x1b[33m${t('terminal.disconnected')}\x1b[0m\r\n`)
   }
 }
 
@@ -494,10 +495,10 @@ watch(resolvedColorScheme, (newScheme) => {
           type="button"
           @click="connectTerminal()"
           class="flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-slate-100 border border-slate-700/60 cursor-pointer transition"
-          title="重新连接终端"
+          :title="t('terminal.reconnectTitle')"
         >
           <RefreshCw class="w-3 h-3" />
-          <span>重连</span>
+          <span>{{ t('terminal.reconnect') }}</span>
         </button>
       </div>
     </div>
@@ -517,12 +518,11 @@ watch(resolvedColorScheme, (newScheme) => {
       <div class="w-full max-w-sm rounded-xl bg-slate-900 border border-slate-800 p-5 shadow-2xl space-y-4">
         <div class="flex items-center gap-2.5 text-amber-400">
           <KeyRound class="w-5 h-5 shrink-0" />
-          <h3 class="text-sm font-bold text-slate-100">输入 SSH 会话密码</h3>
+          <h3 class="text-sm font-bold text-slate-100">{{ t('terminal.password.title') }}</h3>
         </div>
 
         <p class="text-xs text-slate-400 leading-relaxed">
-          目标主机 <span class="font-mono text-cyan-300 font-semibold">{{ props.hostAlias }}</span> 未配置免密私钥。
-          密码仅在当前会话握手时使用，不会保存到磁盘。
+          {{ t('terminal.password.hintBefore') }} <span class="font-mono text-cyan-300 font-semibold">{{ props.hostAlias }}</span> {{ t('terminal.password.hintAfter') }}
         </p>
 
         <form @submit.prevent="submitPassword" class="space-y-3">
@@ -530,7 +530,7 @@ watch(resolvedColorScheme, (newScheme) => {
             v-model="passwordInput"
             type="password"
             autofocus
-            placeholder="输入 SSH 登录密码..."
+            :placeholder="t('terminal.password.placeholder')"
             class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-cyan-500 font-mono"
           />
 
@@ -540,13 +540,13 @@ watch(resolvedColorScheme, (newScheme) => {
               @click="needPassword = false"
               class="px-3 py-1.5 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
             >
-              取消
+              {{ t('terminal.password.cancel') }}
             </button>
             <button
               type="submit"
               class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white cursor-pointer"
             >
-              连接
+              {{ t('terminal.password.connect') }}
             </button>
           </div>
         </form>

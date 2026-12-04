@@ -7,6 +7,7 @@ import {
 } from '@/stores/workbenchStore'
 import type { ServerHost } from '@/types'
 import RealXtermTerminal from '@/components/terminal/RealXtermTerminal.vue'
+import { t } from '@/i18n'
 import {
   Terminal,
   Sparkles,
@@ -25,13 +26,10 @@ const DEEPSEEK_API_URL = 'https://api.deepseek.com/chat/completions'
 const DEEPSEEK_MODEL = 'deepseek-flash'
 const DEEPSEEK_KEY_STORAGE_KEY = 'termforyou_deepseek_api_key'
 
-const DEEPSEEK_SYSTEM_PROMPT = `你是一个专业的 Linux 运维与 Shell 命令专家。请根据用户的自然语言需求，生成准确、可直接执行的 Linux 命令。
-必须严格以 JSON 对象格式返回，包含以下两个字段：
-- "command": 字符串，生成的单条或多步串联 Linux 命令（不要包含 markdown 代码块标记，不要包含多余换行或注释）
-- "explanation": 字符串，简短的中文说明，解释该命令的作用与关键参数
-
-示例输入：查内存最高前5的进程
-示例 JSON 输出：{"command": "ps aux --sort=-%mem | head -n 6", "explanation": "按物理内存占用率降序排序并展示前 5 个进程"}`
+/** 系统提示词随界面语言切换，让模型用当前界面语言写命令说明。 */
+function deepseekSystemPrompt(): string {
+  return t('terminal.ai.systemPrompt')
+}
 
 type PaneTarget = 'main' | 'secondary'
 type TerminalInstance = InstanceType<typeof RealXtermTerminal>
@@ -158,7 +156,7 @@ function closeKeyModal() {
 async function saveDeepseekKey() {
   const key = deepseekKeyInput.value.trim()
   if (!key) {
-    keyModalError.value = '请输入 DeepSeek API Key'
+    keyModalError.value = t('terminal.keyModal.empty')
     return
   }
   isSavingKey.value = true
@@ -173,7 +171,7 @@ async function saveDeepseekKey() {
       await handleGenerateCommand()
     }
   } catch {
-    keyModalError.value = '保存至浏览器本地存储失败，请检查浏览器权限设置'
+    keyModalError.value = t('terminal.keyModal.storageFailed')
   } finally {
     isSavingKey.value = false
   }
@@ -255,13 +253,13 @@ async function handleGenerateCommand() {
 
   const contextParts: string[] = []
   if (currentHost.value?.os) {
-    contextParts.push(`目标系统: ${currentHost.value.os}`)
+    contextParts.push(t('terminal.ai.contextOs', { os: currentHost.value.os }))
   }
   if (currentHost.value?.currentCwd) {
-    contextParts.push(`当前目录: ${currentHost.value.currentCwd}`)
+    contextParts.push(t('terminal.ai.contextCwd', { cwd: currentHost.value.currentCwd }))
   }
-  const contextPrefix = contextParts.length > 0 ? `（${contextParts.join('，')}）\n` : ''
-  const userMessage = `${contextPrefix}请生成满足以下需求的 Linux 命令并返回 JSON：\n${query}`
+  const contextPrefix = contextParts.length > 0 ? t('terminal.ai.contextPrefix', { parts: contextParts.join('; ') }) : ''
+  const userMessage = `${contextPrefix}${t('terminal.ai.userMessage', { query })}`
 
   try {
     const res = await fetch(DEEPSEEK_API_URL, {
@@ -273,7 +271,7 @@ async function handleGenerateCommand() {
       body: JSON.stringify({
         model: DEEPSEEK_MODEL,
         messages: [
-          { role: 'system', content: DEEPSEEK_SYSTEM_PROMPT },
+          { role: 'system', content: deepseekSystemPrompt() },
           { role: 'user', content: userMessage }
         ],
         response_format: { type: 'json_object' },
@@ -285,42 +283,42 @@ async function handleGenerateCommand() {
 
     if (!res.ok) {
       const errBody = await res.json().catch(() => ({}))
-      const errMsg = errBody?.error?.message || `请求失败 (${res.status})`
+      const errMsg = errBody?.error?.message || t('terminal.ai.requestFailed', { status: res.status })
       if (res.status === 401 || res.status === 403) {
-        throw new Error(`DeepSeek API Key 无效或无权限：${errMsg}`)
+        throw new Error(t('terminal.ai.invalidKey', { message: errMsg }))
       }
       if (res.status === 429) {
-        throw new Error(`DeepSeek API 请求过于频繁或额度不足：${errMsg}`)
+        throw new Error(t('terminal.ai.rateLimited', { message: errMsg }))
       }
-      throw new Error(`DeepSeek API 调用失败 (${res.status})：${errMsg}`)
+      throw new Error(t('terminal.ai.callFailed', { status: res.status, message: errMsg }))
     }
 
     const body = await res.json()
     const content: string = body?.choices?.[0]?.message?.content || ''
     if (!content.trim()) {
-      throw new Error('DeepSeek 返回内容为空')
+      throw new Error(t('terminal.ai.emptyResponse'))
     }
 
     let parsed: { command?: unknown; explanation?: unknown }
     try {
       parsed = extractJsonObject(content)
     } catch {
-      throw new Error('DeepSeek 返回的 JSON 格式无法解析，请重试')
+      throw new Error(t('terminal.ai.badJson'))
     }
 
     const command = String(parsed.command ?? '').trim()
     const explanation = String(parsed.explanation ?? '').trim()
     if (!command) {
-      throw new Error('DeepSeek 返回的 JSON 中缺少 command 字段')
+      throw new Error(t('terminal.ai.noCommand'))
     }
 
     aiSuggestion.value = {
       prompt: query,
       command,
-      explanation: explanation || '已由 DeepSeek 生成 Linux 命令'
+      explanation: explanation || t('terminal.ai.defaultExplanation')
     }
   } catch (err) {
-    copilotError.value = err instanceof Error ? err.message : '生成命令失败，请检查网络或 API Key'
+    copilotError.value = err instanceof Error ? err.message : t('terminal.ai.failed')
   } finally {
     isGenerating.value = false
   }
@@ -345,7 +343,7 @@ function applyAiCommand() {
         <div class="h-9 px-3 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between text-xs shrink-0">
           <div class="flex items-center gap-2">
             <Terminal class="w-3.5 h-3.5 text-cyan-400" />
-            <span class="font-semibold text-slate-100">SSH 终端 ({{ currentHost.name }})</span>
+            <span class="font-semibold text-slate-100">{{ t('terminal.sshTerminal', { name: currentHost.name }) }}</span>
             <span class="px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 font-mono text-[11px]">
               {{ currentHost.ip }}:{{ currentHost.port }}
             </span>
@@ -353,14 +351,14 @@ function applyAiCommand() {
               class="flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono text-[10px] border border-emerald-500/30"
             >
               <span class="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-              <span>已连接</span>
+              <span>{{ t('terminal.connected') }}</span>
             </span>
             <span
-              v-if="currentHost.uptime && currentHost.uptime !== '检测就绪'"
+              v-if="currentHost.uptime"
               class="hidden sm:inline-block px-1.5 py-0.5 rounded bg-slate-800/80 text-slate-400 font-mono text-[10px]"
-              title="服务器已连续运行时间"
+              :title="t('terminal.uptimeTitle')"
             >
-              运行: {{ currentHost.uptime }}
+              {{ t('terminal.uptime', { uptime: currentHost.uptime }) }}
             </span>
           </div>
 
@@ -376,7 +374,7 @@ function applyAiCommand() {
               ]"
             >
               <Columns2 class="w-3 h-3" />
-              <span>{{ splitPaneByHost[currentHost.id] ? '取消分屏' : '双栏分屏' }}</span>
+              <span>{{ splitPaneByHost[currentHost.id] ? t('terminal.splitOff') : t('terminal.splitOn') }}</span>
             </button>
           </div>
         </div>
@@ -389,8 +387,8 @@ function applyAiCommand() {
           <div class="flex items-center gap-2 text-rose-200">
             <AlertTriangle class="w-4 h-4 text-rose-400 shrink-0" />
             <span>
-              <strong>高危指令安全拦截：</strong>检测到破坏性命令
-              <code class="px-1.5 py-0.5 rounded bg-rose-900 font-mono text-white">{{ highRiskBlockedCmd }}</code>，是否确认继续在生产主机执行？
+              <strong>{{ t('terminal.highRisk.lead') }}</strong>{{ t('terminal.highRisk.body') }}
+              <code class="px-1.5 py-0.5 rounded bg-rose-900 font-mono text-white">{{ highRiskBlockedCmd }}</code>{{ t('terminal.highRisk.tail') }}
             </span>
           </div>
           <div class="flex items-center gap-2">
@@ -399,14 +397,14 @@ function applyAiCommand() {
               @click="highRiskBlockedCmd = ''"
               class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
             >
-              放弃执行
+              {{ t('terminal.highRisk.abort') }}
             </button>
             <button
               type="button"
               @click="forceExecuteHighRisk"
               class="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white font-semibold cursor-pointer"
             >
-              确认强制执行
+              {{ t('terminal.highRisk.force') }}
             </button>
           </div>
         </div>
@@ -465,8 +463,8 @@ function applyAiCommand() {
               class="flex items-center gap-1.5 text-cyan-400 hover:text-cyan-300 transition text-[11px] cursor-pointer"
             >
               <Bot class="w-3.5 h-3.5" />
-              <span class="font-semibold">AI Copilot</span>
-              <span class="text-slate-500 text-[10px]">输入自然语言智能推导 Linux 命令 (点击展开)</span>
+              <span class="font-semibold">{{ t('terminal.copilot.name') }}</span>
+              <span class="text-slate-500 text-[10px]">{{ t('terminal.copilot.collapsedHint') }}</span>
             </button>
 
             <button
@@ -474,7 +472,7 @@ function applyAiCommand() {
               @click="isAiCopilotCollapsed = false"
               class="flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-slate-100 text-[10px] cursor-pointer border border-slate-700/60"
             >
-              <span>展开</span>
+              <span>{{ t('terminal.copilot.expand') }}</span>
               <ChevronUp class="w-3 h-3" />
             </button>
           </div>
@@ -496,7 +494,7 @@ function applyAiCommand() {
                 </div>
                 <div class="min-w-0">
                   <div class="flex items-center gap-2">
-                    <span class="text-[10px] text-cyan-300 font-medium">AI 建议指令：</span>
+                    <span class="text-[10px] text-cyan-300 font-medium">{{ t('terminal.copilot.suggestLabel') }}</span>
                     <span class="text-[10px] text-slate-400 truncate">{{ aiSuggestion.explanation }}</span>
                   </div>
                   <div class="font-mono text-xs text-emerald-300 bg-slate-950/80 px-2 py-0.5 rounded mt-0.5 font-semibold truncate select-text">
@@ -512,13 +510,13 @@ function applyAiCommand() {
                   class="px-3 py-1.5 rounded-md bg-cyan-600 hover:bg-cyan-500 active:bg-cyan-700 text-white font-medium text-xs flex items-center gap-1 cursor-pointer transition shadow"
                 >
                   <Play class="w-3 h-3 fill-white" />
-                  <span>在终端执行</span>
+                  <span>{{ t('terminal.copilot.runInTerminal') }}</span>
                 </button>
                 <button
                   type="button"
                   @click="aiSuggestion = null"
                   class="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-slate-200 cursor-pointer"
-                  title="关闭"
+                  :title="t('terminal.copilot.close')"
                 >
                   <X class="w-3.5 h-3.5" />
                 </button>
@@ -540,13 +538,13 @@ function applyAiCommand() {
                   @click="openKeyModal"
                   class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] cursor-pointer"
                 >
-                  设置 Key
+                  {{ t('terminal.copilot.setKeyShort') }}
                 </button>
                 <button
                   type="button"
                   @click="copilotError = ''"
                   class="p-0.5 text-rose-300 hover:text-white cursor-pointer"
-                  title="关闭"
+                  :title="t('terminal.copilot.close')"
                 >
                   <X class="w-3.5 h-3.5" />
                 </button>
@@ -562,7 +560,7 @@ function applyAiCommand() {
                 class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/40 text-xs font-medium shrink-0 cursor-pointer transition"
               >
                 <KeyRound class="w-3.5 h-3.5" />
-                <span>设置 DeepSeek Key</span>
+                <span>{{ t('terminal.copilot.setKey') }}</span>
               </button>
 
               <button
@@ -570,23 +568,23 @@ function applyAiCommand() {
                 type="button"
                 @click="openKeyModal"
                 class="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-[11px] shrink-0 cursor-pointer transition"
-                title="点击更换或清除 DeepSeek API Key"
+                :title="t('terminal.copilot.keySetTitle')"
               >
                 <KeyRound class="w-3 h-3" />
-                <span>Key 已设置</span>
+                <span>{{ t('terminal.copilot.keySet') }}</span>
               </button>
 
               <form @submit.prevent="handleGenerateCommand" class="flex-1 flex items-center gap-2">
                 <div class="relative flex-1">
                   <div class="absolute left-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1 text-cyan-400 pointer-events-none">
                     <Bot class="w-3.5 h-3.5 text-cyan-400" />
-                    <span class="text-[11px] font-semibold tracking-wide">AI Copilot</span>
+                    <span class="text-[11px] font-semibold tracking-wide">{{ t('terminal.copilot.name') }}</span>
                   </div>
 
                   <input
                     v-model="aiPromptInput"
                     type="text"
-                    placeholder="输入自然语言需求，AI 为当前服务器生成 Linux 命令（例如：“查找大于100M的日志” 或 “排查占用80端口的进程”)..."
+                    :placeholder="t('terminal.copilot.placeholder')"
                     class="w-full pl-22 pr-20 py-1.5 rounded-lg bg-slate-950 border border-slate-700/80 focus:border-cyan-500 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-cyan-500/40 transition font-sans"
                   />
 
@@ -597,7 +595,7 @@ function applyAiCommand() {
                   >
                     <Loader2 v-if="isGenerating" class="w-3 h-3 animate-spin" />
                     <Sparkles v-else class="w-3 h-3" />
-                    <span>{{ isGenerating ? '生成中' : '生成' }}</span>
+                    <span>{{ isGenerating ? t('terminal.copilot.generating') : t('terminal.copilot.generate') }}</span>
                   </button>
                 </div>
               </form>
@@ -606,7 +604,7 @@ function applyAiCommand() {
                 type="button"
                 @click="isAiCopilotCollapsed = true"
                 class="p-1.5 rounded-md hover:bg-slate-800 text-slate-400 hover:text-slate-200 cursor-pointer shrink-0 transition"
-                title="收起 AI Copilot，最大化终端视口"
+                :title="t('terminal.copilot.collapseTitle')"
               >
                 <ChevronDown class="w-3.5 h-3.5" />
               </button>
@@ -631,8 +629,8 @@ function applyAiCommand() {
               <KeyRound class="w-4 h-4" />
             </div>
             <div>
-              <h3 class="text-sm font-semibold">配置 DeepSeek API Key</h3>
-              <p class="text-[11px] text-slate-400">模型：deepseek-flash（关闭思考 · JSON 输出）</p>
+              <h3 class="text-sm font-semibold">{{ t('terminal.keyModal.title') }}</h3>
+              <p class="text-[11px] text-slate-400">{{ t('terminal.keyModal.model') }}</p>
             </div>
           </div>
           <button
@@ -646,19 +644,19 @@ function applyAiCommand() {
 
         <form @submit.prevent="saveDeepseekKey" class="space-y-3">
           <div>
-            <label class="block text-xs text-slate-300 mb-1.5">DeepSeek API Key</label>
+            <label class="block text-xs text-slate-300 mb-1.5">{{ t('terminal.keyModal.label') }}</label>
             <input
               v-model="deepseekKeyInput"
               type="password"
               autocomplete="off"
               autofocus
-              placeholder="请输入 sk- 开头的 DeepSeek API Key"
+              :placeholder="t('terminal.keyModal.placeholder')"
               class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 focus:border-cyan-500 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-cyan-500/40 font-mono"
             />
           </div>
 
           <p class="text-[11px] text-slate-400 leading-relaxed">
-            API Key 仅保存在当前浏览器本地存储（LocalStorage）中，由浏览器直接请求 DeepSeek API，不会发送或保存至后端。
+            {{ t('terminal.keyModal.privacy') }}
           </p>
 
           <div v-if="keyModalError" class="text-xs text-rose-300 bg-rose-500/15 border border-rose-500/30 rounded-lg px-3 py-2">
@@ -673,7 +671,7 @@ function applyAiCommand() {
               @click="clearDeepseekKey"
               class="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-xs cursor-pointer disabled:opacity-50"
             >
-              清除 Key
+              {{ t('terminal.keyModal.clear') }}
             </button>
             <span v-else />
 
@@ -683,7 +681,7 @@ function applyAiCommand() {
                 @click="closeKeyModal"
                 class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs cursor-pointer"
               >
-                取消
+                {{ t('terminal.keyModal.cancel') }}
               </button>
               <button
                 type="submit"
@@ -691,7 +689,7 @@ function applyAiCommand() {
                 class="px-3.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer"
               >
                 <Loader2 v-if="isSavingKey" class="w-3.5 h-3.5 animate-spin" />
-                <span>{{ isSavingKey ? '保存中...' : '保存并使用' }}</span>
+                <span>{{ isSavingKey ? t('terminal.keyModal.saving') : t('terminal.keyModal.save') }}</span>
               </button>
             </div>
           </div>

@@ -1,47 +1,105 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { DockerContainerItem } from '@/types'
+import { localeTag, t } from '@/i18n'
+import type { MessageKey } from '@/i18n/types'
 
 const props = defineProps<{ container: DockerContainerItem }>()
 
 function dateTime(value?: string | null) {
   if (!value || value.startsWith('0001-')) return '—'
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false })
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString(localeTag.value, { hour12: false })
 }
 
 function yesNo(value?: boolean | null) {
-  return value == null ? '未读取' : value ? '是' : '否'
+  if (value == null) return t('docker.details.unknown')
+  return value ? t('docker.details.yes') : t('docker.details.no')
+}
+
+/** 重启策略的说明文案；策略码本身是 Docker 的固定取值，属于数据不翻译。 */
+function restartDescription(policy: string): string {
+  const keys: Record<string, MessageKey> = {
+    no: 'docker.details.restartNo',
+    always: 'docker.details.restartAlways',
+    'unless-stopped': 'docker.details.restartUnlessStopped',
+    'on-failure': 'docker.details.restartOnFailure'
+  }
+  const key = keys[policy]
+  return key ? t(key) : ''
 }
 
 const groups = computed(() => {
   const c = props.container
-  const restartDescriptions: Record<string, string> = {
-    no: '不自动重启', always: '始终重启',
-    'unless-stopped': '自动重启，手动停止除外', 'on-failure': '仅异常退出时重启'
-  }
-  const retries = c.restartMaxRetries ? `，最多 ${c.restartMaxRetries} 次` : '，不限制次数'
+  const retries = c.restartMaxRetries
+    ? t('docker.details.retriesLimited', { n: c.restartMaxRetries })
+    : t('docker.details.retriesUnlimited')
   return [
-    { title: '运行记录', entries: [
-      ['容器 ID', c.id], ['创建时间', dateTime(c.createdAt)],
-      ['最近启动', dateTime(c.startedAt)], ['最近退出', dateTime(c.finishedAt)],
-      ['退出码', ['exited', 'dead'].includes(c.status) ? c.exitCode ?? '未读取' : '—'],
-      ['OOM 终止', yesNo(c.oomKilled)],
-      ['Compose 归属', c.composeProject ? `${c.composeProject} / ${c.composeService || '—'}` : '未关联']
-    ] },
-    { title: '重启与资源限制', entries: [
-      ['重启策略', c.restartPolicy ? `${c.restartPolicy} · ${restartDescriptions[c.restartPolicy] || ''}${c.restartPolicy === 'on-failure' ? retries : ''}` : '未读取'],
-      ['已自动重启', c.restartCount == null ? '未读取' : `${c.restartCount} 次`],
-      ['健康检查', c.healthStatus || '未配置'],
-      ['CPU 上限', c.cpuLimit == null ? '未读取' : c.cpuLimit > 0 ? `${Number(c.cpuLimit.toFixed(3))} 核` : '未限制'],
-      ['内存上限', c.memoryLimitBytes == null ? '未读取' : c.memoryLimitBytes > 0 ? `${Number((c.memoryLimitBytes / 1024 / 1024).toFixed(1))} MiB` : '未限制'],
-      ['CPU 绑核', c.cpusetCpus || '未限制']
-    ] },
-    { title: '网络与隔离', entries: [
-      ['网络模式', c.networkMode || '未读取'],
-      ['运行用户', c.runUser || 'root（默认）'],
-      ['特权模式', yesNo(c.privileged)], ['只读根文件系统', yesNo(c.readOnlyRootfs)]
-    ] }
+    {
+      key: 'runtime',
+      title: t('docker.details.groupRuntime'),
+      entries: [
+        [t('docker.details.id'), c.id],
+        [t('docker.details.createdAt'), dateTime(c.createdAt)],
+        [t('docker.details.startedAt'), dateTime(c.startedAt)],
+        [t('docker.details.finishedAt'), dateTime(c.finishedAt)],
+        [
+          t('docker.details.exitCode'),
+          ['exited', 'dead'].includes(c.status) ? (c.exitCode ?? t('docker.details.unknown')) : '—'
+        ],
+        [t('docker.details.oomKilled'), yesNo(c.oomKilled)],
+        [
+          t('docker.details.composeProject'),
+          c.composeProject ? `${c.composeProject} / ${c.composeService || '—'}` : t('docker.details.notLinked')
+        ]
+      ]
+    },
+    {
+      key: 'limits',
+      title: t('docker.details.groupLimits'),
+      entries: [
+        [
+          t('docker.details.restartPolicy'),
+          c.restartPolicy
+            ? `${c.restartPolicy} · ${restartDescription(c.restartPolicy)}${c.restartPolicy === 'on-failure' ? retries : ''}`
+            : t('docker.details.unknown')
+        ],
+        [
+          t('docker.details.restartCount'),
+          c.restartCount == null
+            ? t('docker.details.unknown')
+            : t('docker.details.restartCountValue', { n: c.restartCount })
+        ],
+        [t('docker.details.healthcheck'), c.healthStatus || t('docker.details.healthcheckNone')],
+        [
+          t('docker.details.cpuLimit'),
+          c.cpuLimit == null
+            ? t('docker.details.unknown')
+            : c.cpuLimit > 0
+              ? t('docker.details.cpuLimitValue', { n: Number(c.cpuLimit.toFixed(3)) })
+              : t('docker.details.unlimited')
+        ],
+        [
+          t('docker.details.memoryLimit'),
+          c.memoryLimitBytes == null
+            ? t('docker.details.unknown')
+            : c.memoryLimitBytes > 0
+              ? `${Number((c.memoryLimitBytes / 1024 / 1024).toFixed(1))} MiB`
+              : t('docker.details.unlimited')
+        ],
+        [t('docker.details.cpuset'), c.cpusetCpus || t('docker.details.unlimited')]
+      ]
+    },
+    {
+      key: 'network',
+      title: t('docker.details.groupNetwork'),
+      entries: [
+        [t('docker.details.networkMode'), c.networkMode || t('docker.details.unknown')],
+        [t('docker.details.runUser'), c.runUser || t('docker.details.runUserDefault')],
+        [t('docker.details.privileged'), yesNo(c.privileged)],
+        [t('docker.details.readOnlyRootfs'), yesNo(c.readOnlyRootfs)]
+      ]
+    }
   ]
 })
 </script>
@@ -49,10 +107,10 @@ const groups = computed(() => {
 <template>
   <div class="rounded-lg border border-slate-800 bg-slate-950 p-4 text-xs">
     <p v-if="!container.detailsAvailable" role="status" class="text-amber-300">
-      容器详情未读取，配置状态未知。请刷新重试。
+      {{ t('docker.details.notLoaded') }}
     </p>
     <div v-else class="parameter-groups grid grid-cols-1 gap-5">
-      <section v-for="group in groups" :key="group.title" class="min-w-0">
+      <section v-for="group in groups" :key="group.key" class="min-w-0">
         <h3 class="font-semibold text-slate-100 mb-3">{{ group.title }}</h3>
         <dl class="space-y-2">
           <div v-for="[label, value] in group.entries" :key="String(label)" class="grid grid-cols-[7rem_minmax(0,1fr)] gap-2">
@@ -60,13 +118,13 @@ const groups = computed(() => {
             <dd class="text-slate-200 break-all">{{ value }}</dd>
           </div>
         </dl>
-        <div v-if="group.title === '网络与隔离'" class="mt-3 space-y-2">
-          <p v-if="container.networkMode === 'host'" class="text-sky-300">共享宿主机网络，无独立容器 IP；端口直接在宿主机监听。</p>
-          <p v-else-if="container.networkMode === 'none'" class="text-slate-400">未连接外部网络，仅保留容器回环接口。</p>
+        <div v-if="group.key === 'network'" class="mt-3 space-y-2">
+          <p v-if="container.networkMode === 'host'" class="text-sky-300">{{ t('docker.details.networkHostNote') }}</p>
+          <p v-else-if="container.networkMode === 'none'" class="text-slate-400">{{ t('docker.details.networkNoneNote') }}</p>
           <div v-for="network in container.networks" v-else :key="network.name" class="rounded border border-slate-800 p-2 break-all">
             <div class="font-mono text-sky-300">{{ network.name }}</div>
-            <div class="mt-1 text-slate-300">IPv4：{{ network.ipAddress || '未分配' }}</div>
-            <div v-if="network.ipv6Address" class="text-slate-300">IPv6：{{ network.ipv6Address }}</div>
+            <div class="mt-1 text-slate-300">{{ t('docker.details.ipv4', { ip: network.ipAddress || t('docker.details.ipUnassigned') }) }}</div>
+            <div v-if="network.ipv6Address" class="text-slate-300">{{ t('docker.details.ipv6', { ip: network.ipv6Address }) }}</div>
           </div>
         </div>
       </section>

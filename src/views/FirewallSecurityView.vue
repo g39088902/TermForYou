@@ -10,6 +10,7 @@ import {
   showToast
 } from '@/stores/workbenchStore'
 import type { FirewallRuleItem } from '@/types'
+import { t } from '@/i18n'
 import {
   Shield,
   ShieldCheck,
@@ -27,6 +28,13 @@ import {
 const useSudo = ref(false)
 const deleteDialogRef = ref<HTMLDialogElement | null>(null)
 const pendingDeleteRule = ref<FirewallRuleItem | null>(null)
+
+/** 窄屏表格用 CSS `content` 显示列名，必须带引号并通过 :style 绑定才能跟随语言切换。 */
+const tableLabels = computed(() => ({
+  '--label-2': `'${t('firewall.rules.labelSource')}'`,
+  '--label-3': `'${t('firewall.rules.labelProcess')}'`,
+  '--label-4': `'${t('firewall.rules.labelComment')}'`
+}))
 
 const newRule = ref({
   port: store.lastJumpContext?.prefillFirewallPort
@@ -119,7 +127,7 @@ const portComparisonMatrix = computed(() => {
 
 async function applyNewFirewallRule() {
   if (!newRule.value.port.trim()) {
-    showToast('请输入端口号或端口段')
+    showToast(t('firewall.portRequired'))
     return
   }
   await createFirewallRule({
@@ -178,7 +186,7 @@ async function confirmDeleteRule() {
         <div>
           <h1 class="text-sm font-bold text-slate-100 flex items-center gap-2">
             <Shield class="w-4 h-4 text-cyan-400" />
-            <span>端口监听与防火墙对照 ({{ (currentHost.firewallBackend || '待探测').toUpperCase() }})</span>
+            <span>{{ t('firewall.title', { backend: (currentHost.firewallBackend || t('firewall.backendPending')).toUpperCase() }) }}</span>
             <span
               v-if="currentHost.firewallBackend"
               :class="[
@@ -190,25 +198,25 @@ async function confirmDeleteRule() {
             >
               <ShieldCheck v-if="currentHost.firewallEnabled" class="w-3 h-3" />
               <ShieldAlert v-else class="w-3 h-3" />
-              {{ currentHost.firewallEnabled ? '服务运行中' : '未开启 / 已停止' }}
+              {{ currentHost.firewallEnabled ? t('firewall.statusRunning') : t('firewall.statusStopped') }}
             </span>
             <span
               v-else
               class="text-[10px] font-mono px-2 py-0.5 rounded-full border flex items-center gap-1 bg-slate-800 text-slate-400 border-slate-700"
             >
               <ShieldAlert class="w-3 h-3 opacity-50" />
-              未检测
+              {{ t('firewall.statusUnknown') }}
             </span>
           </h1>
           <p class="text-xs text-slate-400 mt-0.5">
-            实时比对本地服务监听端口与防火墙规则放行状态。
+            {{ t('firewall.subtitle') }}
           </p>
         </div>
 
         <div class="flex items-center gap-2">
           <div class="flex items-center gap-2 px-3 py-1 rounded-lg bg-emerald-950/60 border border-emerald-700/50 text-xs text-emerald-300">
             <Lock class="w-3.5 h-3.5" />
-            <span>保护规则：当前 SSH 端口 (:{{ currentHost.port }}) 保持锁定放行</span>
+            <span>{{ t('firewall.sshProtected', { port: currentHost.port }) }}</span>
           </div>
 
           <button
@@ -218,13 +226,13 @@ async function confirmDeleteRule() {
             class="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 text-xs cursor-pointer"
           >
             <RefreshCw :class="['w-3.5 h-3.5', store.firewallRulesLoading && 'animate-spin']" />
-            <span>刷新</span>
+            <span>{{ t('firewall.refresh') }}</span>
           </button>
         </div>
       </div>
 
       <div v-if="portComparisonMatrix.length === 0" class="text-xs text-slate-500 py-3 text-center">
-        暂无监听端口数据，请先探测或刷新当前主机。
+        {{ t('firewall.noPorts') }}
       </div>
 
       <div v-else class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
@@ -244,7 +252,7 @@ async function confirmDeleteRule() {
                 :{{ item.port }} / {{ item.protocol.toUpperCase() }}
               </span>
               <div class="text-xs text-slate-300 mt-0.5">
-                进程: <strong>{{ item.processName }}</strong> (PID {{ item.pid }})
+                {{ t('firewall.processLabel') }} <strong>{{ item.processName }}</strong> (PID {{ item.pid }})
               </div>
             </div>
 
@@ -260,7 +268,7 @@ async function confirmDeleteRule() {
             >
               <ShieldCheck v-if="item.allowed" class="w-3 h-3" />
               <ShieldAlert v-else class="w-3 h-3" />
-              {{ item.allowed ? '已监听 & 已放行' : item.allowed === false ? '已监听但被拦截' : '已监听 · 规则未匹配' }}
+              {{ item.allowed ? t('firewall.badgeAllowed') : item.allowed === false ? t('firewall.badgeBlocked') : t('firewall.badgeUnmatched') }}
             </span>
           </div>
 
@@ -271,7 +279,7 @@ async function confirmDeleteRule() {
                 navigateWithContext({
                   sourcePage: 'P8_FIREWALL',
                   targetPage: item.isDocker ? 'P5_DOCKER' : 'P2_METRICS_PROCESS',
-                  reason: `从防火墙端口 :${item.port} 反查进程 ${item.processName} (PID ${item.pid})`,
+                  reason: t('firewall.jumpPortReason', { port: item.port, name: item.processName, pid: item.pid }),
                   highlightPid: item.pid,
                   filterContainer: item.dockerId
                 })
@@ -280,7 +288,7 @@ async function confirmDeleteRule() {
             >
               <Container v-if="item.isDocker" class="w-3 h-3" />
               <Activity v-else class="w-3 h-3" />
-              <span>跳转定位该进程/容器</span>
+              <span>{{ t('firewall.jumpToProcess') }}</span>
             </button>
 
             <button
@@ -290,7 +298,7 @@ async function confirmDeleteRule() {
               @click="handleAllowListeningPort(item)"
               class="px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold cursor-pointer"
             >
-              放行端口
+              {{ t('firewall.allowPort') }}
             </button>
           </div>
         </div>
@@ -302,7 +310,7 @@ async function confirmDeleteRule() {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="text-xs font-bold text-slate-100 flex items-center gap-2">
           <Plus class="w-4 h-4 text-cyan-400" />
-          <span>新增入站防火墙规则 (实时生成底层 {{ (currentHost.firewallBackend || 'ufw').toUpperCase() }} 命令)</span>
+          <span>{{ t('firewall.add.title', { backend: (currentHost.firewallBackend || 'ufw').toUpperCase() }) }}</span>
         </div>
 
         <label class="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer select-none">
@@ -311,22 +319,22 @@ async function confirmDeleteRule() {
             type="checkbox"
             class="rounded border-slate-600 bg-slate-950 text-cyan-500 focus:ring-cyan-500"
           />
-          <span>使用 <code class="font-mono text-amber-300">sudo -n</code> 提权执行</span>
+          <span>{{ t('firewall.add.sudoBefore') }} <code class="font-mono text-amber-300">sudo -n</code> {{ t('firewall.add.sudoAfter') }}</span>
         </label>
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-5 gap-3 text-xs">
         <div>
-          <label class="text-slate-400 block mb-1">端口 / 端口段</label>
+          <label class="text-slate-400 block mb-1">{{ t('firewall.add.port') }}</label>
           <input
             v-model="newRule.port"
             type="text"
-            placeholder="如 8080 或 8000:8010"
+            :placeholder="t('firewall.add.portPlaceholder')"
             class="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 font-mono text-slate-100"
           />
         </div>
         <div>
-          <label class="text-slate-400 block mb-1">协议类型</label>
+          <label class="text-slate-400 block mb-1">{{ t('firewall.add.protocol') }}</label>
           <select
             v-model="newRule.protocol"
             class="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100"
@@ -337,27 +345,27 @@ async function confirmDeleteRule() {
           </select>
         </div>
         <div>
-          <label class="text-slate-400 block mb-1">授权来源 IP / CIDR</label>
+          <label class="text-slate-400 block mb-1">{{ t('firewall.add.source') }}</label>
           <input
             v-model="newRule.sourceCidr"
             type="text"
-            placeholder="0.0.0.0/0 或指定网段"
+            :placeholder="t('firewall.add.sourcePlaceholder')"
             class="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 font-mono text-cyan-300"
           />
         </div>
         <div>
-          <label class="text-slate-400 block mb-1">策略动作</label>
+          <label class="text-slate-400 block mb-1">{{ t('firewall.add.action') }}</label>
           <select
             v-model="newRule.action"
             class="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100"
           >
-            <option value="ALLOW">ALLOW (允许入站)</option>
-            <option value="DENY">DENY (丢弃拦截)</option>
-            <option value="REJECT">REJECT (拒绝响应)</option>
+            <option value="ALLOW">{{ t('firewall.add.actionAllow') }}</option>
+            <option value="DENY">{{ t('firewall.add.actionDeny') }}</option>
+            <option value="REJECT">{{ t('firewall.add.actionReject') }}</option>
           </select>
         </div>
         <div>
-          <label class="text-slate-400 block mb-1">规则业务备注</label>
+          <label class="text-slate-400 block mb-1">{{ t('firewall.add.comment') }}</label>
           <input
             v-model="newRule.comment"
             type="text"
@@ -369,7 +377,7 @@ async function confirmDeleteRule() {
       <!-- GUI 到底层 CLI 透明映射栏 -->
       <div class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-2">
         <div class="font-mono text-xs text-slate-400 truncate max-w-full">
-          <span>[&gt;_ 预览底层命令] </span>
+          <span>{{ t('firewall.add.preview') }}</span>
           <span class="text-cyan-300">{{ underlyingCliPreview }}</span>
         </div>
 
@@ -381,7 +389,7 @@ async function confirmDeleteRule() {
             class="flex items-center gap-1.5 px-3.5 py-1 rounded bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
           >
             <Loader2 v-if="store.firewallMutating" class="w-3.5 h-3.5 animate-spin" />
-            <span>{{ store.firewallMutating ? '应用中...' : '立即应用规则' }}</span>
+            <span>{{ store.firewallMutating ? t('firewall.add.applying') : t('firewall.add.apply') }}</span>
           </button>
         </div>
       </div>
@@ -391,7 +399,7 @@ async function confirmDeleteRule() {
     <div class="rounded-xl bg-slate-900/90 border border-slate-800 overflow-hidden">
       <div v-if="store.firewallRulesLoading && store.firewallRules.length === 0" class="p-8 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
         <Loader2 class="w-4 h-4 animate-spin text-cyan-400" />
-        <span>正在读取远端防火墙规则...</span>
+        <span>{{ t('firewall.rules.loading') }}</span>
       </div>
 
       <div v-else-if="store.firewallRulesError && store.firewallRules.length === 0" class="p-8 text-center space-y-2">
@@ -402,24 +410,24 @@ async function confirmDeleteRule() {
           @click="currentHost.id && inspectHost(currentHost.id)"
           class="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 cursor-pointer"
         >
-          重试读取
+          {{ t('firewall.rules.retry') }}
         </button>
       </div>
 
       <div v-else-if="store.firewallRules.length === 0" class="p-8 text-center text-xs text-slate-500">
-        当前主机暂未检测到激活的入站防火墙规则（非 root 用户运行 ufw 时可能需要更高权限查看，或当前防火墙未配置规则）。
+        {{ t('firewall.rules.empty') }}
       </div>
 
-      <div v-else tabindex="0" role="region" aria-label="防火墙入站规则列表" class="table-wrapper">
-        <table class="text-left text-xs w-full" style="--label-2: '来源网段'; --label-3: '关联监听进程'; --label-4: '备注'">
+      <div v-else tabindex="0" role="region" :aria-label="t('firewall.rules.aria')" class="table-wrapper">
+        <table class="text-left text-xs w-full" :style="tableLabels">
           <thead class="bg-slate-950 text-slate-400 text-[11px] border-b border-slate-800">
             <tr>
-              <th class="py-2.5 px-3">端口 / 协议</th>
-              <th class="py-2.5 px-3">动作</th>
-              <th class="py-2.5 px-3">来源 IP / CIDR</th>
-              <th class="py-2.5 px-3">关联监听进程 (点击直达)</th>
-              <th class="py-2.5 px-3">规则备注说明</th>
-              <th class="py-2.5 px-3 text-right">操作</th>
+              <th class="py-2.5 px-3">{{ t('firewall.rules.colPort') }}</th>
+              <th class="py-2.5 px-3">{{ t('firewall.rules.colAction') }}</th>
+              <th class="py-2.5 px-3">{{ t('firewall.rules.colSource') }}</th>
+              <th class="py-2.5 px-3">{{ t('firewall.rules.colProcess') }}</th>
+              <th class="py-2.5 px-3">{{ t('firewall.rules.colComment') }}</th>
+              <th class="py-2.5 px-3 text-right">{{ t('firewall.rules.colOps') }}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-800/70">
@@ -456,7 +464,7 @@ async function confirmDeleteRule() {
                         rule.listeningProcess.type === 'docker'
                           ? 'P5_DOCKER'
                           : 'P2_METRICS_PROCESS',
-                      reason: `从防火墙规则反查监听进程 ${rule.listeningProcess.name}`,
+                      reason: t('firewall.rules.jumpListenReason', { name: rule.listeningProcess.name }),
                       highlightPid: rule.listeningProcess.pid,
                       filterContainer: rule.listeningProcess.targetId
                     })
@@ -469,7 +477,7 @@ async function confirmDeleteRule() {
                   v-else
                   class="px-2 py-0.5 rounded bg-slate-950 text-slate-500 text-[11px]"
                 >
-                  当前无服务监听此端口
+                  {{ t('firewall.rules.noListener') }}
                 </span>
               </td>
               <td class="py-2.5 px-3 text-slate-300">{{ rule.comment }}</td>
@@ -482,7 +490,7 @@ async function confirmDeleteRule() {
                 >
                   <Loader2 v-if="store.firewallDeletingId === rule.id" class="w-3 h-3 animate-spin" />
                   <Trash2 v-else class="w-3 h-3" />
-                  <span>删除</span>
+                  <span>{{ t('firewall.rules.delete') }}</span>
                 </button>
               </td>
             </tr>
@@ -503,9 +511,9 @@ async function confirmDeleteRule() {
             <AlertTriangle class="w-5 h-5" />
           </div>
           <div class="space-y-1">
-            <h3 class="text-sm font-bold text-slate-100">确认删除防火墙规则？</h3>
+            <h3 class="text-sm font-bold text-slate-100">{{ t('firewall.delete.title') }}</h3>
             <p class="text-xs text-slate-400">
-              将从目标主机 ({{ (pendingDeleteRule.backend || currentHost.firewallBackend || 'firewall').toUpperCase() }}) 永久移除以下规则：
+              {{ t('firewall.delete.description', { backend: (pendingDeleteRule.backend || currentHost.firewallBackend || 'firewall').toUpperCase() }) }}
             </p>
             <div class="mt-2 p-2.5 rounded-lg bg-slate-950 border border-slate-800 font-mono text-xs text-slate-200">
               {{ pendingDeleteRule.action }} {{ pendingDeleteRule.port }}/{{ pendingDeleteRule.protocol.toUpperCase() }}
@@ -518,7 +526,7 @@ async function confirmDeleteRule() {
           v-if="isSshPortRule(pendingDeleteRule)"
           class="p-2.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-xs text-amber-800 dark:text-amber-200"
         >
-          警告：该规则涉及当前主机 SSH 管理端口 (:{{ currentHost.port }})，删除后若无其他放行规则可能导致当前 SSH 连接中断或无法重连！
+          {{ t('firewall.delete.sshWarning', { port: currentHost.port }) }}
         </div>
 
         <div class="flex items-center justify-end gap-2 pt-2">
@@ -527,7 +535,7 @@ async function confirmDeleteRule() {
             @click="closeDeleteDialog"
             class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 cursor-pointer"
           >
-            取消
+            {{ t('firewall.delete.cancel') }}
           </button>
           <button
             type="button"
@@ -536,7 +544,7 @@ async function confirmDeleteRule() {
             class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer"
           >
             <Loader2 v-if="store.firewallDeletingId === pendingDeleteRule.id" class="w-3.5 h-3.5 animate-spin" />
-            <span>确认删除</span>
+            <span>{{ t('firewall.delete.confirm') }}</span>
           </button>
         </div>
       </div>

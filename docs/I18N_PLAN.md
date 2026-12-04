@@ -2,7 +2,7 @@
 
 > 面向接手的 AI Agent 与开发者。**规则**（怎么写文案、什么不许翻译）在 `AGENTS.md` 第 3.4 节，本文只讲**为什么这么设计、现在做到哪、下一步怎么切**。
 >
-> 最后更新：2026-12-04 · P3 已完成（基于 `bf31c15`）· 当前裸中文 **231 处 / 9 个 .vue 文件**（全部属于 P4）
+> 最后更新：2026-12-04 · P4 已完成 · 当前裸中文 **0 处**（模板层已清零，剩余中文只在后端回执里，属 P5）
 
 ---
 
@@ -13,7 +13,7 @@ pnpm run i18n:scan    # 看还有多少模板裸中文、在哪些文件
 pnpm run build        # 字典结构校验：en 缺 key 或多 key 会直接失败
 ```
 
-- 下一步是 **P4 业务视图**（`MetricsProcessView` 51 + `FirewallSecurityView` 45 打头）。
+- 下一步是 **P5 后端 `code` + `params`**：前端模板已无裸中文，但服务端 `message` / `detail` / WS 提示仍是中文。
 - 不要动 `src/i18n/index.ts` 的语言判定，除非明确要改产品行为——`index.html` 有一份同源判定，必须同步改。
 - 改完必须 `pnpm run build` + 深浅主题截图，仓库无自动化测试。
 
@@ -89,7 +89,7 @@ setLocale('en')                              // 唯一合法切法，同步 lang
 | **P1** | 外壳：SidebarNav、TopSessionBar、MiniHudBar、跳转 toast | ✅ 已完成 `241dbec` | 383 |
 | **P2** | 主机池：`HostsHubView` 53 + store 主机域 toast（连接/探测/密码/删除/自动探测） | ✅ 已完成 `83d5e96` | 330 |
 | **P3** | 文件管理：`FileBrowserPane` 24、`PermissionOwnershipPanel` 29、`GitStatusPanel` 13、`FileEditorDrawer` 13、`GitHistoryGraph` 6、`DirectoryBookmarksPanel` 6、`DirectoryDiskUsagePanel` 5、`FileManagerSidePanel` 2、`FileManagerView` 1（外加 store 内文件域 toast 与 `filesError`） | ✅ 已完成 `84cff1b` | 231 |
-| **P4** | 业务视图：`MetricsProcessView` 51、`FirewallSecurityView` 45、`DockerStudioView` 31、`TerminalWorkbenchView` 30、`SystemdManagerView` 21、`CommandIntelView` 20、`CronManagerView` 20、`RealXtermTerminal` 8、`DockerContainerDetails` 5 | ⬜ 待做 | 目标 0 |
+| **P4** | 业务视图：`MetricsProcessView` 51、`FirewallSecurityView` 45、`DockerStudioView` 31、`TerminalWorkbenchView` 30、`SystemdManagerView` 21、`CommandIntelView` 20、`CronManagerView` 20、`RealXtermTerminal` 8、`DockerContainerDetails` 5（外加 store 内进程 / Docker / Systemd / Cron / 防火墙 / 主题 toast 与各域 `xxxError`） | ✅ 已完成 | **0** |
 | **P5** | 后端 `code` + `params` 化；WS `auth` 首帧带 `lang` | ⬜ 待做 | — |
 | **P6** | `Intl` 时间/数字/体积；英文膨胀布局审计；PRD 与本文档收尾 | ⬜ 待做 | — |
 
@@ -111,6 +111,19 @@ setLocale('en')                              // 唯一合法切法，同步 lang
 
 顺带修掉两个既有缺陷：`DirectoryDiskUsagePanel` 用了 `<Loader2>` 但没 import（加载中的转圈从来没渲染过）；英文搜索框占位符在 `w-44` 下被截断，改为 `w-52` + 缩短文案。
 
+### P4 落地要点（已完成）
+
+9 个业务视图归零，`workbenchStore.ts` 里进程 / Docker / Systemd / Cron / 防火墙 / 主题 / 终端 / 命令库的 `showToast` 与 `xxxError` 一并迁移。四个结构性改动：
+
+1. **cron 自然语言描述器独立成 `src/services/cronDescription.ts`**。原实现是中文句法（`每天 09:00执行`、`每周一至周五`），不是字符串替换能救的。现在解析/校验/时区换算是一份代码，输出句子由字典按语言给模板——两种语言的语序差异（`at 09:00` vs `09:00执行`、`Mon–Fri` vs `周一至周五`）全部落在字典的占位顺序里，代码只有一条路径。月份/星期名走 `Intl.DateTimeFormat`，中文月份特意只取数字（`Intl` 已经带「月」，模板再补一次会变成「3月 月」）。
+2. **`t()` 允许空字符串译文**。`lookup()` 原先返回 `''`，`t()` 用 `active || zh` 判空，导致英文想表达「这里不该有字」（如 `noShiftInline: ''`）时会被当成缺失并回退中文，界面多出一个空格。现在 `lookup()` 返回 `string | undefined`，只有 `undefined` 才算缺失。
+3. **动作标签存动词，不存句子**。`controlDockerContainer` / `controlSystemdService` 原来先查表得到「启动」再拼 `容器已${label}`，英文语序不同就崩。现在表里存 `docker.verb.start` 这类 key，成功/失败/未确认三套句子各自在字典里带 `{action}` 占位。
+4. **`--label-*` 全部改 `:style`**：`MetricsProcessView` / `FirewallSecurityView` / `DockerStudioView` 三处内联 `style` 已换 computed，窄屏表头跟着语言变。
+
+顺带修掉两个既有缺陷：`TerminalWorkbenchView` 里 `currentHost.uptime !== '检测就绪'` 是一段与后端文案比较的死判断（该字符串已不存在），直接删掉；`DirectoryDiskUsagePanel` 缺 `Loader2` 导入（P3 已修）。
+
+**仍未翻译**：终端滚动区里由**后端**生成的提示（如 `未在 ~/.ssh/config 中找到主机`）仍是中文——前端看不到也不该伪造，等 P5 让服务端按 `auth` 帧里的 `lang` 决定。
+
 ### P5 后端清单
 
 `backend/main.py` 与 `metrics_collector.py` 共约 80 处含中文的用户可见回执（`message` / `detail` / WS 提示），典型：
@@ -129,14 +142,15 @@ setLocale('en')                              // 唯一合法切法，同步 lang
 1. **英文比中文长 30–60%**：侧边栏 `w-52`、表格 `whitespace-nowrap` 表头、徽章会挤。用 `min-w-*` + 允许增长，禁止加固定宽度硬撑。
 2. **大小写敏感匹配**：文件搜索、主机过滤用的是 `includes`，英文模式下必须 `toLowerCase()`，否则输入 `docker` 搜不到 `Docker`。
 3. **复数**：`{n} 个容器` / `{n} 台在线` 直译会变成 `1 containers`。一律 `t(key, { n })` + 竖线语法，不要每处自己写三元。
-4. **cron 自然语言生成器**（`CronManagerView`）：`describeCron` / `describeDayShift` / 时区换算 / 星期名是**中文句法**，不是字符串替换，需要独立的英文分支。P4 里单独估时。
+4. **cron 自然语言生成器**（`CronManagerView` → `services/cronDescription.ts`）：中文句法不能靠替换，已改为「一份逻辑 + 字典控语序」。新增分支时**必须同时给出中英模板**，否则英文会拼出 `at hourly from ...` 这类病句——`sentenceKey` 按「句式是时钟还是短语」分流，就是为了挡这个。
 5. **`{{ t(...) }}` 多行插值**：Vue 的 whitespace condense 会吞掉换行，但复杂文案塞进模板会变难读。多参数时收进 `computed`（见 `MiniHudBar` 的 `firewallBadge`）。
 6. **终端区域不要动**：`AGENTS.md` 3.2 强制 `LANG=en_US.UTF-8`，与界面语言无关。终端里只有服务端自己生成的提示句需要翻译，远端输出永远不翻。
 7. **LocalStorage 白名单**：新增任何持久化 key 前先改 `AGENTS.md` §1.1，否则违反零凭据红线。当前 i18n 只允许 `termforyou_locale`。
 8. **首帧语言**：`index.html` 内联脚本与 `detectLocale()` 是两份实现。改了判定逻辑（比如新增 `ja`），两处都要改，否则刷新瞬间 `<html lang>` 会闪错。
 9. **复数只认参数名 `n`**：`selectPlural()` 仅在 `params.n` 是数字时才按竖线选分支。写成 `{count} connection|{count} connections` 会把竖线原样吐到界面上。计数参数一律命名 `n`（如 `t('toast.host.connected', { name, ip, n: count })`）。
-10. **ESLint/TS 看不见的文案残留**：`pnpm run i18n:scan` 只扫 `.vue` 的 `<template>`，**扫不到 `.ts`、也扫不到 `<script setup>` 里的 `showToast`**。文件域已在 P3 清零，剩下的是 `workbenchStore.ts` 里进程 / Docker / Systemd / Cron / 防火墙 / 主题相关的 `showToast`，P4 收尾时必须单独 grep 中文过一遍。组件内的 `title`、`aria-label` 同理，别只盯着 `<template>` 的文字节点。
+10. **ESLint/TS 看不见的文案残留**：`pnpm run i18n:scan` 只扫 `.vue` 的 `<template>`，**扫不到 `.ts`、也扫不到 `<script setup>` 里的 `showToast`**。P4 收尾已对 `workbenchStore.ts` 单独 grep 过，剩下的中文全在注释里。以后新增 store toast 仍要手动过一遍，`scan` 不会提醒你。
 11. **新增一个「域」要改三处**：`messages/zh/<域>.ts`、`messages/en/<域>.ts`、两个汇总入口各加一行。只写域文件不加汇总，`t()` 会提示 key 不存在（类型上直接报错，不会静默失败）。
+12. **`{` 与 HTML 实体**：字典值是纯文本，写 `'[&gt;_ ...]'` 会原样打印 `&gt;`。要显示 `>` 就直接写 `>`。同理，句子中间夹 `<code>` / `<strong>` 时，把两个插值写在同一行（`{{ a }}<code>…</code>{{ b }}`），否则 Vue 的 whitespace condense 会在中文标点前塞一个空格。
 
 ---
 

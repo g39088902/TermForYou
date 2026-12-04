@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import RealXtermTerminal from '@/components/terminal/RealXtermTerminal.vue'
 import DockerContainerDetails from '@/components/docker/DockerContainerDetails.vue'
 import type { DockerContainerItem, DockerExecTarget } from '@/types'
+import type { MessageKey } from '@/i18n/types'
+import { t } from '@/i18n'
 import {
   store,
   navigateWithContext,
@@ -42,7 +44,7 @@ function toggleDetails(id: string) {
 }
 
 function restartPolicyLabel(container: DockerContainerItem) {
-  if (!container.restartPolicy) return '未读取'
+  if (!container.restartPolicy) return t('docker.policyUnknown')
   return container.restartPolicy + (container.restartPolicy === 'on-failure' && container.restartMaxRetries ? `:${container.restartMaxRetries}` : '')
 }
 
@@ -50,7 +52,7 @@ function openPort(container: DockerContainerItem, port: DockerContainerItem['por
   if (!port.hostPort || port.protocol === 'sctp') return
   navigateWithContext({
     sourcePage: 'P5_DOCKER', targetPage: 'P8_FIREWALL',
-    reason: `查看容器 ${container.name} 宿主机端口 ${port.hostPort} 的防火墙规则`,
+    reason: t('docker.jumpPortReason', { name: container.name, port: port.hostPort }),
     highlightPort: port.hostPort,
     prefillFirewallProtocol: port.protocol,
     prefillFirewallComment: `Docker ${container.name}`
@@ -88,7 +90,14 @@ function shortDigest(digest?: string) {
 
 function containerStateLabel(container: DockerContainerItem) {
   const action = containerAction(container.id)
-  return action ? { start: '启动中…', stop: '停止中…', restart: '重启中…', update: '更新中…' }[action] : container.status
+  if (!action) return container.status
+  const keys: Record<string, MessageKey> = {
+    start: 'docker.state.starting',
+    stop: 'docker.state.stopping',
+    restart: 'docker.state.restarting',
+    update: 'docker.state.updating'
+  }
+  return t(keys[action] ?? 'docker.state.starting')
 }
 
 function canStop(container: DockerContainerItem) {
@@ -114,13 +123,13 @@ function handleUpdateDialogClose() {
 
 async function toggleContainer(container: DockerContainerItem) {
   const action = canStop(container) ? 'stop' : 'start'
-  if (action === 'stop' && !window.confirm(`确认停止容器 ${container.name}？容器服务将停止运行。`)) return
+  if (action === 'stop' && !window.confirm(t('docker.action.confirmStop', { name: container.name }))) return
   if (execTarget.value?.containerId === container.id) execTarget.value = null
   await controlDockerContainer(container.id, action, dockerSudo.value)
 }
 
 async function restartContainer(container: DockerContainerItem) {
-  if (!window.confirm(`确认重启容器 ${container.name}？容器服务会短暂中断。`)) return
+  if (!window.confirm(t('docker.action.confirmRestart', { name: container.name }))) return
   await restartDockerContainer(container.id, dockerSudo.value)
 }
 
@@ -137,21 +146,28 @@ async function openExec(container: DockerContainerItem) {
 
 async function confirmRemove(name: string, running: boolean) {
   const msg = running
-    ? `容器 ${name} 正在运行，确认强制删除？`
-    : `确认删除容器 ${name}？`
+    ? t('docker.action.confirmRemoveRunning', { name })
+    : t('docker.action.confirmRemove', { name })
   if (!window.confirm(msg)) return
-  const withVols = window.confirm('是否同时删除该容器关联的匿名数据卷？(宿主机 bind 挂载目录不会被删除)')
+  const withVols = window.confirm(t('docker.action.confirmRemoveVolumes'))
   await removeDockerContainer(name, running, withVols)
 }
+
+/** 窄屏表格用 CSS `content` 显示列名，必须带引号并通过 :style 绑定才能跟随语言切换。 */
+const tableLabels = computed(() => ({
+  '--label-2': `'${t('docker.table.labelState')}'`,
+  '--label-3': `'${t('docker.table.labelNetwork')}'`,
+  '--label-4': `'${t('docker.table.labelVolume')}'`
+}))
 
 </script>
 
 <template>
   <div ref="pageScrollEl" class="p-5 space-y-5 overflow-y-auto h-full">
-    <section v-if="execTarget" class="rounded-xl border border-slate-800 overflow-hidden" aria-label="容器 Exec 终端">
+    <section v-if="execTarget" class="rounded-xl border border-slate-800 overflow-hidden" :aria-label="t('docker.exec.aria')">
       <div class="px-4 py-2 bg-slate-900 flex items-center justify-between text-xs text-slate-100">
-        <span>容器终端 · {{ execTarget.name }} · {{ execTarget.hostAlias }} · /bin/sh</span>
-        <button type="button" @click="execTarget = null" aria-label="关闭容器终端" class="p-1 rounded hover:bg-slate-800 cursor-pointer"><X class="w-4 h-4" /></button>
+        <span>{{ t('docker.exec.header', { name: execTarget.name, host: execTarget.hostAlias }) }}</span>
+        <button type="button" @click="execTarget = null" :aria-label="t('docker.exec.close')" class="p-1 rounded hover:bg-slate-800 cursor-pointer"><X class="w-4 h-4" /></button>
       </div>
       <div class="h-[420px] flex min-h-0">
         <RealXtermTerminal
@@ -170,16 +186,16 @@ async function confirmRemove(name: string, running: boolean) {
         <div>
           <h1 id="docker-table-heading" class="text-sm font-bold text-slate-100 flex items-center gap-2">
             <Container class="w-4 h-4 text-sky-400" />
-            <span>Docker 容器与编排</span>
+            <span>{{ t('docker.title') }}</span>
           </h1>
           <p class="text-xs text-slate-400 mt-0.5">
-            查看网络模式、重启策略与运行参数，管理容器生命周期。
+            {{ t('docker.subtitle') }}
           </p>
         </div>
         <div class="flex items-center gap-3 text-xs text-slate-300">
           <label class="flex items-center gap-1.5 cursor-pointer">
             <input v-model="dockerSudo" type="checkbox" />
-            使用 sudo 启停 / 重启 / 更新 / Exec
+            {{ t('docker.sudoToggle') }}
           </label>
           <button
             type="button"
@@ -188,28 +204,28 @@ async function confirmRemove(name: string, running: boolean) {
             class="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             <RefreshCw :class="['w-3.5 h-3.5', store.dockerCheckingAllUpdates ? 'animate-spin' : '']" />
-            <span>{{ store.dockerCheckingAllUpdates ? '检查中…' : '检查更新' }}</span>
+            <span>{{ store.dockerCheckingAllUpdates ? t('docker.checkingUpdates') : t('docker.checkUpdates') }}</span>
           </button>
-          <button type="button" :disabled="store.dockerContainersLoading" @click="inspectHost(store.activeHostId)" class="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-50 cursor-pointer">刷新</button>
+          <button type="button" :disabled="store.dockerContainersLoading" @click="inspectHost(store.activeHostId)" class="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-50 cursor-pointer">{{ t('docker.refresh') }}</button>
         </div>
       </div>
 
-      <p v-if="store.dockerContainersLoading" role="status" class="p-4 text-xs text-slate-400">正在读取当前服务器的容器列表…</p>
+      <p v-if="store.dockerContainersLoading" role="status" class="p-4 text-xs text-slate-400">{{ t('docker.loading') }}</p>
       <div v-else-if="store.dockerContainersError" role="alert" class="m-4 p-3 rounded bg-rose-500/15 text-xs text-rose-300">
         {{ store.dockerContainersError }}
-        <button type="button" @click="inspectHost(store.activeHostId)" class="ml-3 underline cursor-pointer">重试</button>
+        <button type="button" @click="inspectHost(store.activeHostId)" class="ml-3 underline cursor-pointer">{{ t('docker.retry') }}</button>
       </div>
-      <p v-else-if="store.dockerContainers.length === 0" role="status" class="p-4 text-xs text-slate-400">当前服务器未返回容器。</p>
+      <p v-else-if="store.dockerContainers.length === 0" role="status" class="p-4 text-xs text-slate-400">{{ t('docker.empty') }}</p>
       <div tabindex="0" role="region" aria-labelledby="docker-table-heading" class="table-wrapper">
-        <table class="table-fixed text-left text-xs" style="--label-2: '状态与重启策略'; --label-3: '网络与端口'; --label-4: '存储卷挂载'">
+        <table class="table-fixed text-left text-xs" :style="tableLabels">
           <colgroup><col class="w-[22%]" /><col class="w-[18%]" /><col class="w-[21%]" /><col class="w-[21%]" /><col class="w-[18%]" /></colgroup>
           <thead class="bg-slate-950 text-slate-400 text-[11px] border-b border-slate-800">
             <tr>
-              <th class="py-2.5 px-3">容器名 / 镜像</th>
-              <th class="py-2.5 px-3">状态 / 重启策略</th>
-              <th class="py-2.5 px-3">网络 / 端口映射</th>
-              <th class="py-2.5 px-3">宿主机数据卷挂载 (点击直达文件管理)</th>
-              <th class="py-2.5 px-3 text-right">容器管控</th>
+              <th class="py-2.5 px-3">{{ t('docker.table.name') }}</th>
+              <th class="py-2.5 px-3">{{ t('docker.table.state') }}</th>
+              <th class="py-2.5 px-3">{{ t('docker.table.network') }}</th>
+              <th class="py-2.5 px-3">{{ t('docker.table.volume') }}</th>
+              <th class="py-2.5 px-3 text-right">{{ t('docker.table.actions') }}</th>
             </tr>
           </thead>
           <tbody class="[&>tr:last-child>*]:border-b-0">
@@ -238,54 +254,54 @@ async function confirmRemove(name: string, running: boolean) {
                     class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[11px]"
                   >
                     <Loader2 class="w-3 h-3 animate-spin" />
-                    检查更新中…
+                    {{ t('docker.update.checking') }}
                   </span>
                   <template v-else-if="updateInfo(c.id)?.status === 'update_available'">
                     <span
-                      :title="updateInfo(c.id)?.message || '检测到新版本镜像'"
+                      :title="updateInfo(c.id)?.message || t('docker.update.availableTitle')"
                       class="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-200 border border-amber-500/30 text-[11px] font-medium"
                     >
-                      有新版本
+                      {{ t('docker.update.available') }}
                     </span>
                     <button
                       type="button"
                       @click="openUpdateDialog(c)"
                       :disabled="isContainerBusy(c.id) || store.dockerContainersLoading"
-                      :aria-label="`一键更新容器 ${c.name}`"
+                      :aria-label="t('docker.update.applyAria', { name: c.name })"
                       class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-[11px] font-medium cursor-pointer"
                     >
                       <Loader2 v-if="containerAction(c.id) === 'update'" class="w-3 h-3 animate-spin" />
                       <ArrowUpCircle v-else class="w-3 h-3" />
-                      <span>{{ containerAction(c.id) === 'update' ? '更新中…' : '一键更新' }}</span>
+                      <span>{{ containerAction(c.id) === 'update' ? t('docker.state.updating') : t('docker.update.apply') }}</span>
                     </button>
                   </template>
                   <span
                     v-else-if="updateInfo(c.id)?.status === 'up_to_date'"
-                    :title="updateInfo(c.id)?.message || '当前已是最新版本'"
+                    :title="updateInfo(c.id)?.message || t('docker.update.upToDateTitle')"
                     class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[11px]"
                   >
-                    已是最新
+                    {{ t('docker.update.upToDate') }}
                   </span>
                   <span
                     v-else-if="updateInfo(c.id)?.status === 'local_only' || updateInfo(c.id)?.status === 'pinned'"
                     :title="updateInfo(c.id)?.message"
                     class="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 text-[11px]"
                   >
-                    {{ updateInfo(c.id)?.status === 'local_only' ? '本地镜像' : '固定摘要' }}
+                    {{ updateInfo(c.id)?.status === 'local_only' ? t('docker.update.localOnly') : t('docker.update.pinned') }}
                   </span>
                   <span
                     v-else-if="updateInfo(c.id)?.status === 'error'"
                     :title="updateInfo(c.id)?.message"
                     class="inline-flex items-center px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 text-[11px]"
                   >
-                    检查失败
+                    {{ t('docker.update.failed') }}
                   </span>
                 </div>
                 <div class="flex flex-wrap items-center gap-3 mt-2">
-                  <button type="button" :aria-label="`${expandedContainers.has(c.id) ? '收起' : '查看'}容器 ${c.name} 参数`" :aria-expanded="expandedContainers.has(c.id)" :aria-controls="`docker-details-${c.id}`"
+                  <button type="button" :aria-label="t('docker.details.expandAria', { action: expandedContainers.has(c.id) ? t('docker.details.collapse') : t('docker.details.expand'), name: c.name })" :aria-expanded="expandedContainers.has(c.id)" :aria-controls="`docker-details-${c.id}`"
                     @click="toggleDetails(c.id)" class="inline-flex items-center gap-1 text-sky-300 hover:underline cursor-pointer">
                     <ChevronDown :class="['w-3 h-3 transition-transform', expandedContainers.has(c.id) ? 'rotate-180' : '']" />
-                    {{ expandedContainers.has(c.id) ? '收起参数' : '查看参数' }}
+                    {{ expandedContainers.has(c.id) ? t('docker.details.collapse') : t('docker.details.expand') }}
                   </button>
                   <button
                     type="button"
@@ -293,57 +309,57 @@ async function confirmRemove(name: string, running: boolean) {
                     @click="checkDockerUpdates(dockerSudo, c.id)"
                     class="inline-flex items-center gap-1 text-slate-400 hover:text-sky-300 disabled:opacity-40 cursor-pointer"
                   >
-                    {{ updateInfo(c.id) ? '重新检查' : '检查更新' }}
+                    {{ updateInfo(c.id) ? t('docker.update.recheck') : t('docker.checkUpdates') }}
                   </button>
                 </div>
               </th>
 
               <td class="py-3 px-3 font-mono align-top border-b border-slate-800">
                 <div class="text-slate-300">{{ containerStateLabel(c) }}</div>
-                <div class="text-slate-300 mt-1 break-all">重启 {{ restartPolicyLabel(c) }}</div>
+                <div class="text-slate-300 mt-1 break-all">{{ t('docker.restartPrefix') }} {{ restartPolicyLabel(c) }}</div>
                 <span v-if="c.healthStatus" :class="['inline-block rounded px-1.5 py-0.5 mt-1', c.healthStatus === 'healthy' ? 'bg-emerald-500/15 text-emerald-300' : c.healthStatus === 'unhealthy' ? 'bg-rose-500/15 text-rose-300' : 'bg-amber-500/15 text-amber-200']">{{ c.healthStatus }}</span>
-                <div v-else class="text-slate-400 text-[11px] mt-1">{{ c.detailsAvailable ? '未配置健康检查' : '详情未读取' }}</div>
-                <div v-if="c.diskUsage" class="flex items-start gap-1 mt-1 text-sky-300 text-[11px]" title="容器可写层占用 (virtual 含镜像层)">
-                  <HardDrive class="w-3 h-3 shrink-0 mt-0.5" /><span class="break-words">磁盘 {{ c.diskUsage }}</span>
+                <div v-else class="text-slate-400 text-[11px] mt-1">{{ c.detailsAvailable ? t('docker.healthcheckNone') : t('docker.detailsUnread') }}</div>
+                <div v-if="c.diskUsage" class="flex items-start gap-1 mt-1 text-sky-300 text-[11px]" :title="t('docker.diskUsageTitle')">
+                  <HardDrive class="w-3 h-3 shrink-0 mt-0.5" /><span class="break-words">{{ t('docker.diskUsage', { usage: c.diskUsage }) }}</span>
                 </div>
               </td>
 
               <!-- 端口映射 -->
               <td class="py-3 px-3 align-top border-b border-slate-800">
-                <span :class="['inline-block mb-2 px-1.5 py-0.5 rounded font-mono', c.networkMode === 'host' ? 'bg-sky-500/15 text-sky-300' : 'bg-slate-800 text-slate-300']">{{ c.networkMode || '网络未读取' }}</span>
-                <p v-if="c.networkMode === 'host'" class="text-slate-400 text-[11px]">共享宿主机网络</p>
-                <p v-else-if="!c.ports.length" class="text-slate-400 text-[11px]">{{ c.detailsAvailable ? '无端口发布' : '无端口信息' }}</p>
+                <span :class="['inline-block mb-2 px-1.5 py-0.5 rounded font-mono', c.networkMode === 'host' ? 'bg-sky-500/15 text-sky-300' : 'bg-slate-800 text-slate-300']">{{ c.networkMode || t('docker.networkUnread') }}</span>
+                <p v-if="c.networkMode === 'host'" class="text-slate-400 text-[11px]">{{ t('docker.networkHostShared') }}</p>
+                <p v-else-if="!c.ports.length" class="text-slate-400 text-[11px]">{{ c.detailsAvailable ? t('docker.noPublishedPorts') : t('docker.noPortInfo') }}</p>
                 <div class="flex flex-wrap gap-1.5">
                   <template v-for="p in c.networkMode === 'host' ? [] : c.ports" :key="`${p.hostIp}-${p.hostPort}-${p.containerPort}-${p.protocol}`">
                   <button
                     v-if="p.hostPort && p.protocol !== 'sctp'"
                     type="button"
                     @click="openPort(c, p)"
-                    :title="`${p.hostIp || '宿主机'}:${p.hostPort} → ${p.containerPort}/${p.protocol}；点击查看防火墙规则`"
+                    :title="t('docker.portTitle', { host: p.hostIp || t('docker.portHost'), port: p.hostPort, container: p.containerPort, protocol: p.protocol })"
                     class="max-w-full break-all text-left px-2 py-0.5 rounded font-mono text-[11px] border bg-sky-500/15 text-sky-300 border-sky-500/30 hover:bg-sky-500/25 cursor-pointer"
                   >
                     {{ p.hostIp?.includes(':') ? `[${p.hostIp}]` : p.hostIp || '*' }}:{{ p.hostPort }}→{{ p.containerPort }}/{{ p.protocol }}
                   </button>
-                  <span v-else class="px-2 py-0.5 rounded bg-slate-800 font-mono text-[11px] text-slate-300">{{ p.hostPort ? `${p.hostPort}→` : '' }}{{ p.containerPort }}/{{ p.protocol }}{{ p.hostPort ? '' : ' · 未发布' }}</span>
+                  <span v-else class="px-2 py-0.5 rounded bg-slate-800 font-mono text-[11px] text-slate-300">{{ p.hostPort ? `${p.hostPort}→` : '' }}{{ p.containerPort }}/{{ p.protocol }}{{ p.hostPort ? '' : t('docker.portUnpublished') }}</span>
                   </template>
                 </div>
               </td>
 
               <!-- 存储卷宿主机目录直达 -->
               <td class="py-3 px-3 align-top border-b border-slate-800">
-                <p v-if="!c.volumes.length" class="text-slate-400 text-[11px]">{{ c.detailsAvailable ? '无挂载' : '挂载未读取' }}</p>
+                <p v-if="!c.volumes.length" class="text-slate-400 text-[11px]">{{ c.detailsAvailable ? t('docker.noMounts') : t('docker.mountsUnread') }}</p>
                 <div class="flex flex-col items-start gap-1">
                   <button
                     v-for="v in c.volumes"
                     :key="v.hostPath + v.containerPath"
-                    :title="`${v.type} · ${v.hostPath} → ${v.containerPath} · ${v.readOnly ? '只读' : '读写'}`"
+                    :title="t('docker.volumeTitle', { type: v.type ?? '', hostPath: v.hostPath ?? '', containerPath: v.containerPath, mode: v.readOnly ? t('docker.readOnly') : t('docker.readWrite') })"
                     :disabled="!v.hostPath"
                     type="button"
                     @click="
                       navigateWithContext({
                         sourcePage: 'P5_DOCKER',
                         targetPage: 'P3_FILES',
-                        reason: `在文件管理器打开容器 ${c.name} 挂载路径 ${v.hostPath}`,
+                        reason: t('docker.jumpVolumeReason', { name: c.name, path: v.hostPath }),
                         openPath: v.hostPath
                       })
                     "
@@ -364,7 +380,7 @@ async function confirmRemove(name: string, running: boolean) {
                     type="button"
                     @click="toggleContainer(c)"
                     :disabled="isContainerBusy(c.id) || store.dockerContainersLoading || !['running', 'restarting', 'exited', 'created'].includes(c.status)"
-                    :aria-label="`${canStop(c) ? '停止' : '启动'}容器 ${c.name}`"
+                    :aria-label="t('docker.action.toggleAria', { action: canStop(c) ? t('docker.action.stop') : t('docker.action.start'), name: c.name })"
                     :class="[
                       'flex items-center gap-1 px-2.5 py-1 rounded border text-[11px] font-medium disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer',
                       canStop(c) ? 'bg-amber-500/15 text-amber-300 border-amber-500/30 hover:bg-amber-500/25' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25'
@@ -373,25 +389,25 @@ async function confirmRemove(name: string, running: boolean) {
                     <Loader2 v-if="isContainerBusy(c.id)" class="w-3 h-3 animate-spin" />
                     <Square v-else-if="canStop(c)" class="w-3 h-3" />
                     <Play v-else class="w-3 h-3" />
-                    <span>{{ containerAction(c.id) === 'start' ? '启动中…' : containerAction(c.id) === 'stop' ? '停止中…' : canStop(c) ? '停止' : '启动' }}</span>
+                    <span>{{ containerAction(c.id) === 'start' ? t('docker.state.starting') : containerAction(c.id) === 'stop' ? t('docker.state.stopping') : canStop(c) ? t('docker.action.stop') : t('docker.action.start') }}</span>
                   </button>
                   <button
                     type="button"
                     @click="openExec(c)"
                     :disabled="c.status !== 'running' || isContainerBusy(c.id) || store.dockerContainersLoading"
-                    :aria-label="`进入容器 ${c.name} 终端`"
+                    :aria-label="t('docker.action.execAria', { name: c.name })"
                     class="flex items-center gap-1 whitespace-nowrap shrink-0 px-2.5 py-1 rounded bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-[11px] font-medium cursor-pointer"
                   >
                     <Terminal class="w-3 h-3" />
-                    <span>Exec 终端</span>
+                    <span>{{ t('docker.action.exec') }}</span>
                   </button>
                   <button
                     type="button"
                     @click="restartContainer(c)"
                     :disabled="isContainerBusy(c.id) || store.dockerContainersLoading"
-                    :aria-label="`重启容器 ${c.name}`"
+                    :aria-label="t('docker.action.restartTitle') + ' ' + c.name"
                     class="p-1.5 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-slate-300 cursor-pointer"
-                    title="重启容器"
+                    :title="t('docker.action.restartTitle')"
                   >
                     <RotateCw :class="['w-3.5 h-3.5', containerAction(c.id) === 'restart' ? 'animate-spin' : '']" />
                   </button>
@@ -400,7 +416,7 @@ async function confirmRemove(name: string, running: boolean) {
                     @click="confirmRemove(c.name, c.status === 'running')"
                     :disabled="isContainerBusy(c.id) || store.dockerContainersLoading"
                     class="p-1.5 rounded bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 cursor-pointer"
-                    title="删除容器"
+                    :title="t('docker.action.removeTitle')"
                   >
                     <Trash2 class="w-3.5 h-3.5" />
                   </button>
@@ -427,20 +443,20 @@ async function confirmRemove(name: string, running: boolean) {
       <template v-if="pendingUpdateContainer">
         <h1 id="docker-update-dialog-title" class="text-sm font-bold text-slate-100 flex items-center gap-2">
           <ArrowUpCircle class="w-4 h-4 text-sky-400" />
-          <span>确认更新容器 {{ pendingUpdateContainer.name }}</span>
+          <span>{{ t('docker.update.dialogTitle', { name: pendingUpdateContainer.name }) }}</span>
         </h1>
         <div class="mt-3 space-y-2.5 text-xs text-slate-300">
           <div class="rounded-lg bg-slate-950 border border-slate-800 p-3 font-mono space-y-1 break-all">
-            <div><span class="text-slate-400">镜像：</span>{{ pendingUpdateContainer.image }}</div>
+            <div><span class="text-slate-400">{{ t('docker.update.image') }}</span>{{ pendingUpdateContainer.image }}</div>
             <div v-if="updateInfo(pendingUpdateContainer.id)?.currentDigest || updateInfo(pendingUpdateContainer.id)?.remoteDigest">
-              <span class="text-slate-400">摘要：</span>{{ shortDigest(updateInfo(pendingUpdateContainer.id)?.currentDigest) }} → {{ shortDigest(updateInfo(pendingUpdateContainer.id)?.remoteDigest) }}
+              <span class="text-slate-400">{{ t('docker.update.digest') }}</span>{{ shortDigest(updateInfo(pendingUpdateContainer.id)?.currentDigest) }} → {{ shortDigest(updateInfo(pendingUpdateContainer.id)?.remoteDigest) }}
             </div>
           </div>
           <p class="leading-relaxed">
-            将拉取最新镜像并重建该容器，自动沿用原容器的<strong>网络配置、端口映射、数据卷挂载、环境变量与重启策略</strong>。更新期间服务会短暂中断，若新容器启动失败将自动回滚至原容器。
+            {{ t('docker.update.description') }}
           </p>
           <p v-if="pendingUpdateContainer.composeProject" class="text-amber-200 bg-amber-500/15 border border-amber-500/30 rounded-lg px-3 py-2">
-            该容器归属 Compose 项目 <span class="font-mono">{{ pendingUpdateContainer.composeProject }}</span>，重建将保留现有运行时配置与标签。
+            {{ t('docker.update.composeNote', { project: pendingUpdateContainer.composeProject }) }}
           </p>
         </div>
         <form method="dialog" class="mt-5 flex justify-end gap-2 text-xs">
@@ -449,13 +465,13 @@ async function confirmRemove(name: string, running: boolean) {
             autofocus
             class="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
           >
-            取消
+            {{ t('docker.update.cancel') }}
           </button>
           <button
             value="confirm"
             class="px-3 py-1.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-medium cursor-pointer"
           >
-            确认更新
+            {{ t('docker.update.confirm') }}
           </button>
         </form>
       </template>

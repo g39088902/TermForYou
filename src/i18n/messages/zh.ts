@@ -11,6 +11,13 @@ import { diskUsage } from './zh/diskUsage'
 import { git } from './zh/git'
 import { hud } from './zh/hud'
 import { toast } from './zh/toast'
+import { docker } from './zh/docker'
+import { metrics } from './zh/metrics'
+import { firewall } from './zh/firewall'
+import { systemd } from './zh/systemd'
+import { cron } from './zh/cron'
+import { commands } from './zh/commands'
+import { terminal } from './zh/terminal'
 
 /**
  * 中文文案主字典 —— 全站唯一的 key 类型来源。
@@ -34,5 +41,12 @@ export const zh = {
   diskUsage,
   git,
   hud,
-  toast
+  toast,
+  docker,
+  metrics,
+  firewall,
+  systemd,
+  cron,
+  commands,
+  terminal
 } as const

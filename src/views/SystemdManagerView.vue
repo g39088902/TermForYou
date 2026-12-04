@@ -7,6 +7,7 @@ import {
   navigateWithContext
 } from '@/stores/workbenchStore'
 import type { SystemdServiceItem, SystemdServiceAction } from '@/types'
+import { t } from '@/i18n'
 import {
   Cog,
   Play,
@@ -74,13 +75,13 @@ function refreshServices() {
       <div class="p-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2 text-xs font-bold text-slate-100">
           <Cog class="w-4 h-4 text-indigo-400" />
-          <span>Systemd 系统服务</span>
+          <span>{{ t('systemd.title') }}</span>
         </div>
 
         <div class="flex items-center gap-2">
           <label
             class="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer select-none px-2 py-0.5 rounded bg-slate-950 border border-slate-800"
-            title="默认关闭；勾选后使用 sudo -n 执行 systemctl 启停/重启"
+            :title="t('systemd.sudoTitle')"
           >
             <input
               v-model="useSudo"
@@ -94,7 +95,7 @@ function refreshServices() {
             type="button"
             @click="refreshServices"
             :disabled="store.systemdServicesLoading || !store.activeHostId"
-            title="刷新服务列表"
+            :title="t('systemd.refreshTitle')"
             class="p-1 rounded bg-slate-950 border border-slate-800 text-slate-400 hover:text-slate-200 disabled:opacity-40 cursor-pointer"
           >
             <RefreshCw :class="['w-3.5 h-3.5', store.systemdServicesLoading ? 'animate-spin' : '']" />
@@ -109,7 +110,7 @@ function refreshServices() {
                 stateFilter === 'ALL' ? 'bg-slate-800 text-slate-100' : 'text-slate-400'
               ]"
             >
-              全部 ({{ store.systemdServices.length }})
+              {{ t('systemd.filterAll', { n: store.systemdServices.length }) }}
             </button>
             <button
               type="button"
@@ -119,7 +120,7 @@ function refreshServices() {
                 stateFilter === 'running' ? 'bg-emerald-500/20 text-emerald-300' : 'text-slate-400'
               ]"
             >
-              运行中
+              {{ t('systemd.filterRunning') }}
             </button>
             <button
               type="button"
@@ -129,7 +130,7 @@ function refreshServices() {
                 stateFilter === 'failed' ? 'bg-rose-500/20 text-rose-300' : 'text-slate-400'
               ]"
             >
-              异常退出
+              {{ t('systemd.filterFailed') }}
             </button>
           </div>
         </div>
@@ -141,7 +142,7 @@ function refreshServices() {
           class="p-6 flex items-center justify-center gap-2 text-xs text-slate-400"
         >
           <Loader2 class="w-4 h-4 animate-spin text-cyan-400" />
-          <span>正在读取当前服务器的系统服务…</span>
+          <span>{{ t('systemd.loading') }}</span>
         </div>
 
         <div
@@ -154,7 +155,7 @@ function refreshServices() {
             @click="refreshServices"
             class="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 cursor-pointer"
           >
-            重试
+            {{ t('systemd.retry') }}
           </button>
         </div>
 
@@ -162,7 +163,7 @@ function refreshServices() {
           v-else-if="filteredServices.length === 0"
           class="p-6 text-center text-xs text-slate-400"
         >
-          {{ store.systemdServices.length === 0 ? '当前服务器未发现 Systemd 服务或不支持 systemctl' : '当前筛选条件下无匹配服务' }}
+          {{ store.systemdServices.length === 0 ? t('systemd.empty') : t('systemd.noMatch') }}
         </div>
 
         <div
@@ -222,7 +223,7 @@ function refreshServices() {
                 class="flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 disabled:opacity-40 cursor-pointer"
               >
                 <Loader2 v-if="serviceAction(svc.name) === 'restart'" class="w-3 h-3 animate-spin" />
-                <span>重启</span>
+                <span>{{ t('systemd.action.restart') }}</span>
               </button>
               <button
                 v-if="svc.state === 'running'"
@@ -232,7 +233,7 @@ function refreshServices() {
                 class="flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-rose-300 disabled:opacity-40 cursor-pointer"
               >
                 <Loader2 v-if="serviceAction(svc.name) === 'stop'" class="w-3 h-3 animate-spin" />
-                <span>停止</span>
+                <span>{{ t('systemd.action.stop') }}</span>
               </button>
               <button
                 v-else
@@ -242,7 +243,7 @@ function refreshServices() {
                 class="flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-40 cursor-pointer"
               >
                 <Loader2 v-if="serviceAction(svc.name) === 'start'" class="w-3 h-3 animate-spin" />
-                <span>启动</span>
+                <span>{{ t('systemd.action.start') }}</span>
               </button>
             </div>
           </div>
@@ -257,7 +258,7 @@ function refreshServices() {
         class="bg-slate-900/90 border border-slate-800 rounded-xl p-8 flex flex-col items-center justify-center text-center gap-2 text-slate-400 min-h-[240px]"
       >
         <Cog class="w-6 h-6 text-slate-500" />
-        <p class="text-xs">请从左侧列表选择一个系统服务以查看详情与执行启停操作</p>
+        <p class="text-xs">{{ t('systemd.emptySelection') }}</p>
       </div>
 
       <div v-else class="bg-slate-900/90 border border-slate-800 rounded-xl p-4 space-y-3">
@@ -274,7 +275,7 @@ function refreshServices() {
                 navigateWithContext({
                   sourcePage: 'P6_SYSTEMD',
                   targetPage: 'P3_FILES',
-                  reason: `打开服务 ${selectedService.name} 的工作目录 ${selectedService.workingDir}`,
+                  reason: t('systemd.jumpDirReason', { name: selectedService.name, dir: selectedService.workingDir }),
                   openPath: selectedService.workingDir
                 })
               "
@@ -289,7 +290,7 @@ function refreshServices() {
         <div class="space-y-1.5">
           <div class="flex items-center justify-between text-xs">
             <span class="font-mono text-slate-400">
-              Unit 路径: <code class="text-cyan-300">{{ selectedService.unitFilePath }}</code>
+              {{ t('systemd.unitPath') }} <code class="text-cyan-300">{{ selectedService.unitFilePath }}</code>
             </span>
             <div class="flex items-center gap-1.5">
               <button
@@ -300,7 +301,7 @@ function refreshServices() {
               >
                 <Loader2 v-if="serviceAction(selectedService.name) === 'restart'" class="w-3 h-3 animate-spin" />
                 <RotateCw v-else class="w-3 h-3" />
-                <span>Restart</span>
+                <span>{{ t('systemd.action.restart') }}</span>
               </button>
               <button
                 type="button"
@@ -310,7 +311,7 @@ function refreshServices() {
               >
                 <Loader2 v-if="serviceAction(selectedService.name) === 'stop'" class="w-3 h-3 animate-spin" />
                 <Square v-else class="w-3 h-3" />
-                <span>Stop</span>
+                <span>{{ t('systemd.action.stop') }}</span>
               </button>
               <button
                 type="button"
@@ -320,7 +321,7 @@ function refreshServices() {
               >
                 <Loader2 v-if="serviceAction(selectedService.name) === 'start'" class="w-3 h-3 animate-spin" />
                 <Play v-else class="w-3 h-3" />
-                <span>Start</span>
+                <span>{{ t('systemd.action.start') }}</span>
               </button>
             </div>
           </div>
@@ -341,7 +342,7 @@ function refreshServices() {
             v-else
             class="p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-400"
           >
-            当前服务暂无采集日志，可在终端执行 <code class="font-mono text-cyan-300">journalctl -u {{ selectedService.name }} -n 50</code> 查看。
+            {{ t('systemd.noLogsBefore') }}<code class="font-mono text-cyan-300">journalctl -u {{ selectedService.name }} -n 50</code>{{ t('systemd.noLogsAfter') }}
           </div>
         </div>
       </div>
@@ -357,14 +358,10 @@ function refreshServices() {
       <div v-if="pendingAction" class="space-y-4">
         <div class="flex items-center gap-2 text-sm font-bold text-slate-100">
           <ShieldAlert class="w-4 h-4 text-amber-400 shrink-0" />
-          <span>确认{{ pendingAction.action === 'stop' ? '停止' : '重启' }}服务</span>
+          <span>{{ pendingAction.action === 'stop' ? t('systemd.confirm.stopTitle') : t('systemd.confirm.restartTitle') }}</span>
         </div>
         <p class="text-xs text-slate-300 leading-relaxed">
-          将在远端服务器执行
-          <code class="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 font-mono text-cyan-300">
-            {{ useSudo ? 'sudo -n ' : '' }}systemctl {{ pendingAction.action }} -- {{ pendingAction.service.name }}
-          </code>
-          。确定继续吗？
+          <span>{{ t('systemd.confirm.runBefore') }}</span><code class="ml-1 mr-0.5 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 font-mono text-cyan-300">{{ useSudo ? 'sudo -n ' : '' }}systemctl {{ pendingAction.action }} -- {{ pendingAction.service.name }}</code><span>{{ t('systemd.confirm.runAfter') }}</span>
         </p>
         <div class="flex justify-end gap-2">
           <button
@@ -372,7 +369,7 @@ function refreshServices() {
             @click="closeConfirmDialog"
             class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 cursor-pointer"
           >
-            取消
+            {{ t('systemd.confirm.cancel') }}
           </button>
           <button
             type="button"
@@ -382,7 +379,7 @@ function refreshServices() {
               pendingAction.action === 'stop' ? 'bg-rose-600 hover:bg-rose-500' : 'bg-cyan-600 hover:bg-cyan-500'
             ]"
           >
-            确认{{ pendingAction.action === 'stop' ? '停止' : '重启' }}
+            {{ pendingAction.action === 'stop' ? t('systemd.confirm.stop') : t('systemd.confirm.restart') }}
           </button>
         </div>
       </div>

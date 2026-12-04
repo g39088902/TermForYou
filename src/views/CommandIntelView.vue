@@ -7,6 +7,7 @@ import {
   showToast
 } from '@/stores/workbenchStore'
 import { tokenizeShellCommand } from '@/services/commandExtractor'
+import { t } from '@/i18n'
 import {
   History,
   BarChart3,
@@ -50,12 +51,12 @@ async function copyCommand(command: string, index: number) {
   try {
     await navigator.clipboard.writeText(command)
     copiedIndex.value = index
-    showToast('已复制历史命令到剪贴板')
+    showToast(t('commands.toast.copied'))
     setTimeout(() => {
       if (copiedIndex.value === index) copiedIndex.value = null
     }, 1500)
   } catch {
-    showToast('复制失败，请检查浏览器剪贴板权限')
+    showToast(t('commands.toast.copyFailed'))
   }
 }
 </script>
@@ -67,10 +68,10 @@ async function copyCommand(command: string, index: number) {
       <div>
         <h1 class="text-base font-bold text-slate-100 flex items-center gap-2">
           <History class="w-5 h-5 text-cyan-400" />
-          <span>历史命令</span>
+          <span>{{ t('commands.title') }}</span>
         </h1>
         <p class="text-xs text-slate-400 mt-1">
-          统计当前主机常用命令前缀分布，留痕并检索远端 Shell 与终端会话历史记录。
+          {{ t('commands.subtitle') }}
         </p>
       </div>
 
@@ -79,20 +80,20 @@ async function copyCommand(command: string, index: number) {
           v-if="store.shellHistorySource"
           class="px-2 py-1 rounded-md bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-300"
         >
-          来源: {{ store.shellHistorySource }}
+          {{ t('commands.source', { source: store.shellHistorySource }) }}
         </span>
         <span class="px-2 py-1 rounded-md bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-400">
-          样本总数: {{ store.rawHistoryLines.length }} 条
+          {{ t('commands.sampleCount', { n: store.rawHistoryLines.length }) }}
         </span>
         <button
           type="button"
           @click="refreshShellHistory()"
           :disabled="!store.activeHostId || store.shellHistoryLoading"
           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-medium text-slate-200 transition cursor-pointer"
-          title="从当前主机重新采集 Shell 历史"
+          :title="t('commands.refreshTitle')"
         >
           <RefreshCw :class="['w-3.5 h-3.5', store.shellHistoryLoading ? 'animate-spin' : '']" />
-          <span>重新采集</span>
+          <span>{{ t('commands.refresh') }}</span>
         </button>
       </div>
     </div>
@@ -102,8 +103,8 @@ async function copyCommand(command: string, index: number) {
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 text-xs font-bold text-slate-100">
           <BarChart3 class="w-4 h-4 text-cyan-400" />
-          <span>常用命令前缀分布</span>
-          <span class="text-[11px] font-normal text-slate-400">（点击前缀可筛选下方历史留痕）</span>
+          <span>{{ t('commands.prefixTitle') }}</span>
+          <span class="text-[11px] font-normal text-slate-400">{{ t('commands.prefixHint') }}</span>
         </div>
 
         <button
@@ -112,7 +113,7 @@ async function copyCommand(command: string, index: number) {
           @click="selectedPrefix = null"
           class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 text-[11px] hover:bg-cyan-500/25 cursor-pointer"
         >
-          <span>已筛选: {{ selectedPrefix }}</span>
+          <span>{{ t('commands.prefixFiltered', { prefix: selectedPrefix }) }}</span>
           <X class="w-3 h-3" />
         </button>
       </div>
@@ -122,7 +123,7 @@ async function copyCommand(command: string, index: number) {
         class="py-6 text-center text-xs text-slate-400 flex items-center justify-center gap-2"
       >
         <RefreshCw class="w-3.5 h-3.5 animate-spin text-cyan-400" />
-        <span>正在采集远端主机 Shell 历史记录...</span>
+        <span>{{ t('commands.prefixLoading') }}</span>
       </div>
 
       <div
@@ -136,7 +137,7 @@ async function copyCommand(command: string, index: number) {
         v-else-if="prefixStats.length === 0"
         class="py-6 text-center text-xs text-slate-400"
       >
-        暂无常用命令前缀统计（当前主机历史为空或仅包含基础导航命令）
+        {{ t('commands.prefixEmpty') }}
       </div>
 
       <div v-else class="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2.5">
@@ -154,7 +155,7 @@ async function copyCommand(command: string, index: number) {
         >
           <div class="flex items-center justify-between text-xs font-mono">
             <span class="text-cyan-300 font-semibold">{{ item.prefix }}</span>
-            <span class="text-slate-400">{{ item.count }} 次 ({{ item.percent }}%)</span>
+            <span class="text-slate-400">{{ t('commands.prefixCount', { n: item.count, percent: item.percent }) }}</span>
           </div>
           <div class="h-1.5 rounded-full bg-slate-950 overflow-hidden">
             <div
@@ -171,7 +172,7 @@ async function copyCommand(command: string, index: number) {
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2 text-xs font-bold text-slate-100">
           <History class="w-4 h-4 text-cyan-400" />
-          <span>历史命令留痕</span>
+          <span>{{ t('commands.historyTitle') }}</span>
           <span class="text-[11px] font-mono font-normal text-slate-400">
             ({{ filteredHistoryEntries.length }} / {{ historyEntries.length }})
           </span>
@@ -182,8 +183,8 @@ async function copyCommand(command: string, index: number) {
           <input
             v-model="searchQuery"
             type="text"
-            placeholder="搜索历史命令关键词..."
-            aria-label="搜索历史命令"
+            :placeholder="t('commands.searchPlaceholder')"
+            :aria-label="t('commands.searchAria')"
             class="w-full pl-8 pr-8 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono text-slate-200 placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
           />
           <button
@@ -191,7 +192,7 @@ async function copyCommand(command: string, index: number) {
             type="button"
             @click="searchQuery = ''"
             class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 cursor-pointer"
-            aria-label="清空搜索"
+            :aria-label="t('commands.clearSearch')"
           >
             <X class="w-3.5 h-3.5" />
           </button>
@@ -202,14 +203,14 @@ async function copyCommand(command: string, index: number) {
         v-if="store.shellHistoryLoading && historyEntries.length === 0"
         class="py-8 text-center text-xs text-slate-400"
       >
-        正在加载历史命令留痕...
+        {{ t('commands.historyLoading') }}
       </div>
 
       <div
         v-else-if="filteredHistoryEntries.length === 0"
         class="py-8 text-center text-xs text-slate-400"
       >
-        {{ historyEntries.length === 0 ? '当前主机暂无历史命令留痕' : '未匹配到符合筛选条件的历史命令' }}
+        {{ historyEntries.length === 0 ? t('commands.historyEmpty') : t('commands.historyNoMatch') }}
       </div>
 
       <div v-else class="divide-y divide-slate-800/80 rounded-lg border border-slate-800 bg-slate-950/70 max-h-[420px] overflow-y-auto">
@@ -237,11 +238,11 @@ async function copyCommand(command: string, index: number) {
             type="button"
             @click="copyCommand(entry.command, entry.index)"
             class="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 shrink-0 cursor-pointer transition"
-            title="复制命令"
+            :title="t('commands.copyTitle')"
           >
             <Check v-if="copiedIndex === entry.index" class="w-3 h-3 text-emerald-400" />
             <Copy v-else class="w-3 h-3" />
-            <span>{{ copiedIndex === entry.index ? '已复制' : '复制' }}</span>
+            <span>{{ copiedIndex === entry.index ? t('commands.copied') : t('commands.copy') }}</span>
           </button>
         </div>
       </div>

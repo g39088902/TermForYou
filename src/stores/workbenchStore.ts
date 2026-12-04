@@ -1,5 +1,6 @@
 import { reactive, computed, watch } from 'vue'
 import { t } from '@/i18n'
+import type { MessageKey } from '@/i18n/types'
 import type {
   PageId,
   ServerHost,
@@ -737,7 +738,7 @@ export async function refreshProcesses(hostId = store.activeHostId): Promise<boo
     const data = await res.json()
     if (version !== processRequestVersion || store.activeHostId !== hostId) return false
     if (!res.ok || data.status !== 'ok' || !Array.isArray(data.processes)) {
-      throw new Error(data.message || data.processesError || '无法读取进程列表')
+      throw new Error(data.message || data.processesError || t('toast.process.readFailed'))
     }
     store.processes = data.processes
     store.processesError = ''
@@ -745,7 +746,7 @@ export async function refreshProcesses(hostId = store.activeHostId): Promise<boo
   } catch (error) {
     if (version === processRequestVersion && store.activeHostId === hostId) {
       store.processes = []
-      store.processesError = error instanceof Error ? error.message : '读取失败，请重试'
+      store.processesError = error instanceof Error ? error.message : t('toast.process.readRetry')
     }
     return false
   } finally {
@@ -772,11 +773,13 @@ export async function signalProcess(proc: ProcessItem, signal: ProcessSignal, su
     const ok = res.ok && data.status === 'ok'
     if (store.activeHostId === hostId && hostVersion === processHostVersion) {
       const detail = typeof data.detail === 'string' ? data.detail : data.detail?.map(d => d.msg).join('；')
-      showToast(ok ? data.message || `已向 PID ${proc.pid} 发送 ${signal}` : `操作失败：${data.message || detail || '后端服务异常'}`)
+      showToast(ok
+        ? data.message || t('toast.process.signalSent', { pid: proc.pid, signal })
+        : t('toast.process.actionFailed', { message: data.message || detail || t('toast.backendError') }))
     }
     return ok
   } catch {
-    if (store.activeHostId === hostId && hostVersion === processHostVersion) showToast('未能确认信号发送结果，请刷新进程状态后再操作')
+    if (store.activeHostId === hostId && hostVersion === processHostVersion) showToast(t('toast.process.unconfirmed'))
     return false
   } finally {
     if (store.activeHostId === hostId && hostVersion === processHostVersion) await refreshProcesses(hostId)
@@ -791,7 +794,12 @@ export async function restartDockerContainer(containerId: string, sudo = false):
 export async function controlDockerContainer(containerId: string, action: Exclude<DockerContainerAction, 'update'>, sudo = false): Promise<boolean> {
   const hostId = store.activeHostId
   if (!hostId) return false
-  const label = { start: '启动', stop: '停止', restart: '重启' }[action]
+  const verbKeys: Record<string, MessageKey> = {
+    start: 'docker.verb.start',
+    stop: 'docker.verb.stop',
+    restart: 'docker.verb.restart'
+  }
+  const verb = t(verbKeys[action])
   const key = `${hostId}/${containerId}`
   if (store.dockerContainerActions[key]) return false
   store.dockerContainerActions[key] = action
@@ -803,14 +811,19 @@ export async function controlDockerContainer(containerId: string, action: Exclud
     )
     const data: DockerActionResponse = await res.json()
     if (!res.ok || data.status !== 'ok') {
-      showToast(`${label}失败：${data.message || data.detail || '后端服务异常'}`)
+      showToast(t('toast.docker.actionFailed', { action: verb, message: data.message || data.detail || t('toast.backendError') }))
       return false
     }
-    showToast(data.message || `容器已${label}`)
+    const doneKeys: Record<string, MessageKey> = {
+      start: 'toast.docker.started',
+      stop: 'toast.docker.stopped',
+      restart: 'toast.docker.restarted'
+    }
+    showToast(data.message || t(doneKeys[action]))
     if (store.activeHostId === hostId) await inspectHost(hostId)
     return true
   } catch {
-    showToast(`未能确认容器${label}结果，请刷新状态后再操作`)
+    showToast(t('toast.docker.unconfirmed', { action: verb }))
     return false
   } finally {
     delete store.dockerContainerActions[key]
@@ -827,7 +840,7 @@ export async function checkDockerUpdates(sudo = false, containerId?: string): Pr
     store.dockerCheckingAllUpdates = true
   }
   for (const cid of targetIds) {
-    store.dockerUpdateStatus[`${hostId}/${cid}`] = { status: 'checking', message: '正在检查远程镜像摘要…' }
+    store.dockerUpdateStatus[`${hostId}/${cid}`] = { status: 'checking', message: t('toast.docker.checkingDigest') }
   }
   try {
     const res = await fetch(
@@ -840,11 +853,11 @@ export async function checkDockerUpdates(sudo = false, containerId?: string): Pr
     )
     const data: DockerCheckUpdatesResponse = await res.json()
     if (!res.ok || data.status !== 'ok' || !data.results) {
-      const errMsg = data.message || data.detail || '检查镜像更新失败'
+      const errMsg = data.message || data.detail || t('toast.docker.checkFailed')
       for (const cid of targetIds) {
         store.dockerUpdateStatus[`${hostId}/${cid}`] = { status: 'error', message: errMsg }
       }
-      if (store.activeHostId === hostId) showToast(`检查更新失败：${errMsg}`)
+      if (store.activeHostId === hostId) showToast(t('toast.docker.checkFailedToast', { message: errMsg }))
       return false
     }
     let availableCount = 0
@@ -862,23 +875,23 @@ export async function checkDockerUpdates(sudo = false, containerId?: string): Pr
     if (store.activeHostId === hostId) {
       if (containerId) {
         const single = data.results[containerId]
-        if (single?.status === 'update_available') showToast('检测到新版本镜像，可点击「一键更新」')
-        else if (single?.status === 'up_to_date') showToast('当前镜像已是最新版本')
+        if (single?.status === 'update_available') showToast(t('toast.docker.newImage'))
+        else if (single?.status === 'up_to_date') showToast(t('toast.docker.upToDate'))
         else if (single?.message) showToast(single.message)
       } else if (availableCount > 0) {
-        showToast(`检查完成：发现 ${availableCount} 个容器有新版本可用`)
+        showToast(t('toast.docker.checkDoneAvailable', { n: availableCount }))
       } else if (errorCount > 0) {
-        showToast(`检查完成：暂未发现新版本（${errorCount} 个容器检查失败）`)
+        showToast(t('toast.docker.checkDoneWithErrors', { n: errorCount }))
       } else {
-        showToast('检查完成：所有容器均为最新版本')
+        showToast(t('toast.docker.checkDoneAllCurrent'))
       }
     }
     return true
   } catch {
     for (const cid of targetIds) {
-      store.dockerUpdateStatus[`${hostId}/${cid}`] = { status: 'error', message: '请求超时或网络异常' }
+      store.dockerUpdateStatus[`${hostId}/${cid}`] = { status: 'error', message: t('toast.docker.timeout') }
     }
-    if (store.activeHostId === hostId) showToast('检查镜像更新失败，请稍后重试')
+    if (store.activeHostId === hostId) showToast(t('toast.docker.checkRetry'))
     return false
   } finally {
     if (!containerId) store.dockerCheckingAllUpdates = false
@@ -902,26 +915,26 @@ export async function updateDockerContainer(containerId: string, containerName: 
     )
     const data: DockerUpdateResponse = await res.json()
     if (!res.ok || data.status !== 'ok') {
-      showToast(data.message || data.detail || `更新容器 ${containerName} 失败`)
+      showToast(data.message || data.detail || t('toast.docker.updateFailed', { name: containerName }))
       return false
     }
     if (data.updated && data.newContainerId) {
       delete store.dockerUpdateStatus[key]
       store.dockerUpdateStatus[`${hostId}/${data.newContainerId}`] = {
         status: 'up_to_date',
-        message: '已更新至最新版本'
+        message: t('toast.docker.updated')
       }
     } else if (data.updated === false) {
       store.dockerUpdateStatus[key] = {
         status: 'up_to_date',
-        message: data.message || '当前已是最新版本'
+        message: data.message || t('toast.docker.alreadyLatest')
       }
     }
-    showToast(data.message || `容器 ${containerName} 已更新至最新镜像`)
+    showToast(data.message || t('toast.docker.updateDone', { name: containerName }))
     if (store.activeHostId === hostId) await inspectHost(hostId)
     return true
   } catch {
-    showToast(`未能确认容器 ${containerName} 更新结果，请刷新状态后查看`)
+    showToast(t('toast.docker.updateUnconfirmed', { name: containerName }))
     return false
   } finally {
     delete store.dockerContainerActions[key]
@@ -931,7 +944,12 @@ export async function updateDockerContainer(containerId: string, containerName: 
 export async function controlSystemdService(serviceName: string, action: SystemdServiceAction, sudo = false): Promise<boolean> {
   const hostId = store.activeHostId
   if (!hostId) return false
-  const label = { start: '启动', stop: '停止', restart: '重启' }[action]
+  const verbKeys: Record<string, MessageKey> = {
+    start: 'systemd.verb.start',
+    stop: 'systemd.verb.stop',
+    restart: 'systemd.verb.restart'
+  }
+  const verb = t(verbKeys[action])
   const key = `${hostId}/${serviceName}`
   if (store.systemdServiceActions[key]) return false
   store.systemdServiceActions[key] = action
@@ -942,14 +960,19 @@ export async function controlSystemdService(serviceName: string, action: Systemd
     )
     const data: SystemdActionResponse = await res.json()
     if (!res.ok || data.status !== 'ok') {
-      showToast(`${label}失败：${data.message || data.detail || '后端服务异常'}`)
+      showToast(t('toast.systemd.actionFailed', { action: verb, message: data.message || data.detail || t('toast.backendError') }))
       return false
     }
-    showToast(data.message || `服务已${label}`)
+    const doneKeys: Record<string, MessageKey> = {
+      start: 'toast.systemd.started',
+      stop: 'toast.systemd.stopped',
+      restart: 'toast.systemd.restarted'
+    }
+    showToast(data.message || t(doneKeys[action]))
     if (store.activeHostId === hostId) await inspectHost(hostId)
     return true
   } catch {
-    showToast(`未能确认服务${label}结果，请刷新状态后再操作`)
+    showToast(t('toast.systemd.unconfirmed', { action: verb }))
     return false
   } finally {
     delete store.systemdServiceActions[key]
@@ -971,14 +994,14 @@ export async function createFirewallRule(payload: FirewallRuleCreatePayload): Pr
     )
     const data: FirewallActionResponse = await res.json().catch(() => ({ status: 'error' }))
     if (!res.ok || data.status !== 'ok') {
-      showToast(`添加规则失败：${data.message || data.detail || `HTTP ${res.status}`}`)
+      showToast(t('toast.firewall.addFailed', { message: data.message || data.detail || `HTTP ${res.status}` }))
       return false
     }
-    showToast(data.message || '防火墙规则已应用')
+    showToast(data.message || t('toast.firewall.added'))
     if (store.activeHostId === hostId) await inspectHost(hostId)
     return true
   } catch {
-    showToast('未能确认防火墙规则应用结果，请刷新规则列表后再操作')
+    showToast(t('toast.firewall.addUnconfirmed'))
     return false
   } finally {
     store.firewallMutating = false
@@ -1009,14 +1032,14 @@ export async function deleteFirewallRule(rule: FirewallRuleItem, sudo = false): 
     )
     const data: FirewallActionResponse = await res.json().catch(() => ({ status: 'error' }))
     if (!res.ok || data.status !== 'ok') {
-      showToast(`删除规则失败：${data.message || data.detail || `HTTP ${res.status}`}`)
+      showToast(t('toast.firewall.deleteFailed', { message: data.message || data.detail || `HTTP ${res.status}` }))
       return false
     }
-    showToast(data.message || '防火墙规则已删除')
+    showToast(data.message || t('toast.firewall.deleted'))
     if (store.activeHostId === hostId) await inspectHost(hostId)
     return true
   } catch {
-    showToast('未能确认防火墙规则删除结果，请刷新规则列表后再操作')
+    showToast(t('toast.firewall.deleteUnconfirmed'))
     return false
   } finally {
     store.firewallDeletingId = ''
@@ -1033,12 +1056,12 @@ export async function removeDockerContainer(containerName: string, force = false
     const data = await res.json()
     if (data.status === 'ok') {
       store.dockerContainers = store.dockerContainers.filter(c => c.name !== containerName)
-      showToast(data.message || `已删除容器 ${containerName}`)
+      showToast(data.message || t('toast.docker.deleted', { name: containerName }))
       return true
     }
-    showToast(`删除失败：${data.message || data.detail || '未知错误'}`)
+    showToast(t('toast.docker.deleteFailed', { message: data.message || data.detail || t('toast.unknownError') }))
   } catch (e) {
-    showToast(`删除失败：${(e as Error).message}`)
+    showToast(t('toast.docker.deleteFailed', { message: (e as Error).message }))
   }
   return false
 }
@@ -1090,7 +1113,7 @@ function finishInspectionLoad(
       store.processesError = ''
     } else {
       store.processes = []
-      store.processesError = data?.processesError || data?.message || '未能读取当前服务器的进程列表，请重试'
+      store.processesError = data?.processesError || data?.message || t('toast.load.processes')
     }
   }
   store.cronTasksLoading = false
@@ -1101,7 +1124,7 @@ function finishInspectionLoad(
     store.cronTasksError = ''
   } else {
     store.cronTasks = []
-    store.cronTasksError = data?.message || '未能读取当前服务器的计划任务，请重试'
+    store.cronTasksError = data?.message || t('toast.load.cron')
   }
   store.dockerContainersLoading = false
   if (data?.status === 'ok' && Array.isArray(data.dockerContainers)) {
@@ -1109,7 +1132,7 @@ function finishInspectionLoad(
     store.dockerContainersError = ''
   } else {
     store.dockerContainers = []
-    store.dockerContainersError = data?.message || '未能读取当前服务器的容器列表，请重试'
+    store.dockerContainersError = data?.message || t('toast.load.docker')
   }
   store.systemdServicesLoading = false
   if (data?.status === 'ok' && Array.isArray(data.systemdServices)) {
@@ -1117,7 +1140,7 @@ function finishInspectionLoad(
     store.systemdServicesError = ''
   } else {
     store.systemdServices = []
-    store.systemdServicesError = data?.message || '未能读取当前服务器的系统服务列表，请重试'
+    store.systemdServicesError = data?.message || t('toast.load.systemd')
   }
   store.firewallRulesLoading = false
   if (data?.status === 'ok' && Array.isArray(data.firewallRules)) {
@@ -1142,7 +1165,7 @@ function finishInspectionLoad(
     store.firewallRulesError = ''
   } else {
     store.firewallRules = []
-    store.firewallRulesError = data?.message || '未能读取当前服务器的防火墙规则，请重试'
+    store.firewallRulesError = data?.message || t('toast.load.firewall')
   }
   store.shellHistoryLoading = false
   if (data?.status === 'ok' && Array.isArray(data.shellHistory)) {
@@ -1152,7 +1175,7 @@ function finishInspectionLoad(
   } else {
     store.rawHistoryLines = []
     store.shellHistorySource = ''
-    store.shellHistoryError = data?.message || '未能读取当前主机的 Shell 历史记录，请重试'
+    store.shellHistoryError = data?.message || t('toast.load.shellHistory')
   }
 }
 
@@ -1160,7 +1183,7 @@ export async function refreshShellHistory(hostId = store.activeHostId): Promise<
   if (!hostId) {
     store.rawHistoryLines = []
     store.shellHistorySource = ''
-    store.shellHistoryError = '请先选择或连接一台主机'
+    store.shellHistoryError = t('toast.load.shellHistoryNoHost')
     store.shellHistoryLoading = false
     return false
   }
@@ -1173,7 +1196,7 @@ export async function refreshShellHistory(hostId = store.activeHostId): Promise<
     if (reqVersion !== shellHistoryRequestVersion || store.activeHostId !== hostId) return false
     store.shellHistoryLoading = false
     if (!res.ok || data.status !== 'ok' || !Array.isArray(data.shellHistory)) {
-      store.shellHistoryError = data.message || data.detail || `采集 Shell 历史失败 (HTTP ${res.status})`
+      store.shellHistoryError = data.message || data.detail || t('toast.load.shellHistoryFailed', { status: res.status })
       return false
     }
     store.rawHistoryLines = data.shellHistory
@@ -1183,7 +1206,7 @@ export async function refreshShellHistory(hostId = store.activeHostId): Promise<
   } catch {
     if (reqVersion !== shellHistoryRequestVersion || store.activeHostId !== hostId) return false
     store.shellHistoryLoading = false
-    store.shellHistoryError = '未能连接后端服务，Shell 历史采集失败'
+    store.shellHistoryError = t('toast.load.shellHistoryOffline')
     return false
   }
 }
@@ -1206,12 +1229,12 @@ async function cronMutationRequest(path: string, body?: Record<string, unknown>)
     })
     const data = await res.json().catch(() => ({})) as CronTaskMutationResult
     if (!res.ok || data.status !== 'ok') {
-      showToast(data.message || data.detail || `Crontab 操作失败 (HTTP ${res.status})`)
+      showToast(data.message || data.detail || t('toast.cron.actionFailed', { status: res.status }))
       return null
     }
     return data
   } catch {
-    showToast('未能连接后端服务，Crontab 状态未改变')
+    showToast(t('toast.cron.offline'))
     return null
   }
 }
@@ -1221,7 +1244,7 @@ export async function createCronTask(payload: { title: string; expression: strin
   if (!hostId) return false
   const data = await cronMutationRequest(`/api/v1/ssh/cron/${encodeURIComponent(hostId)}/tasks`, payload)
   if (!data) return false
-  showToast(data.message || '已写入远端 Crontab')
+  showToast(data.message || t('toast.cron.written'))
   await inspectHost(hostId)
   return true
 }
@@ -1234,7 +1257,7 @@ export async function setCronTaskEnabled(task: CronTaskItem, enabled: boolean): 
     { enabled }
   )
   if (!data) return false
-  showToast(data.message || (enabled ? '已启用远端 Crontab 任务' : '已禁用远端 Crontab 任务'))
+  showToast(data.message || (enabled ? t('toast.cron.enabled') : t('toast.cron.disabled')))
   await inspectHost(hostId)
   return true
 }
@@ -1247,7 +1270,9 @@ export async function runCronTask(task: CronTaskItem): Promise<boolean> {
   )
   if (!data) return false
   const exitCode = data.exit_code ?? data.task?.lastExitCode
-  showToast(exitCode === 0 ? `试运行成功：${task.title}` : `试运行结束，退出码 ${exitCode ?? '未知'}：${task.title}`)
+  showToast(exitCode === 0
+    ? t('toast.cron.dryRunOk', { title: task.title })
+    : t('toast.cron.dryRunExit', { code: exitCode ?? t('toast.cron.exitUnknown'), title: task.title }))
   await inspectHost(hostId)
   return exitCode === 0
 }
@@ -1758,7 +1783,7 @@ export function executeTerminalCommand(cmd: string, switchToWorkbench = false) {
     store.activePage = 'P1_WORKBENCH'
   }
 
-  showToast(`已在终端执行: ${trimmed}`)
+  showToast(t('toast.terminal.executed', { command: trimmed }))
 }
 
 // 将自动提炼的候选模板一键转正加入「常用命令库」
@@ -1768,14 +1793,14 @@ export function promoteClusterToSnippet(cluster: ExtractedCommandCluster) {
     title: cluster.proposedTitle,
     category: cluster.proposedCategory,
     commandTemplate: cluster.proposedTemplate,
-    description: `由 AST 骨架算法从 ${cluster.occurrenceCount} 次历史执行记录中自动提炼`,
+    description: t('toast.command.derived', { n: cluster.occurrenceCount }),
     variables: cluster.variables,
     scope: 'global',
     usageCount: cluster.occurrenceCount,
     source: 'auto-extracted'
   }
   store.savedSnippets.unshift(newSnippet)
-  showToast(`已将「${cluster.proposedTitle}」加入常用命令库！`)
+  showToast(t('toast.command.promoted', { title: cluster.proposedTitle }))
 }
 
 // 计算当前实际渲染的主题 ('light' | 'dark')
@@ -1815,11 +1840,13 @@ export function toggleColorScheme() {
   applyColorSchemeMeta(next)
 
   if (next === 'light') {
-    showToast('已切换至：白天模式 (Light)')
+    showToast(t('toast.theme.switchedLight'))
   } else if (next === 'dark') {
-    showToast('已切换至：夜间模式 (Dark)')
+    showToast(t('toast.theme.switchedDark'))
   } else {
-    showToast(`已切换至：自动模式 · 跟随系统 (当前为${store.systemIsDark ? '夜间' : '白天'})`)
+    showToast(t('toast.theme.switchedAuto', {
+      period: store.systemIsDark ? t('toast.theme.periodDark') : t('toast.theme.periodLight')
+    }))
   }
 }
 
@@ -1828,11 +1855,13 @@ export function setExplicitColorScheme(scheme: 'light dark' | 'light' | 'dark') 
   applyColorSchemeMeta(scheme)
   const label =
     scheme === 'light'
-      ? '白天模式 (Light)'
+      ? t('toast.theme.labelLight')
       : scheme === 'dark'
-        ? '夜间模式 (Dark)'
-        : `自动模式 · 跟随系统 (${store.systemIsDark ? '当前夜间' : '当前白天'})`
-  showToast(`外观模式已设为：${label}`)
+        ? t('toast.theme.labelDark')
+        : t('toast.theme.labelAuto', {
+            period: store.systemIsDark ? t('toast.theme.periodCurrentDark') : t('toast.theme.periodCurrentLight')
+          })
+  showToast(t('toast.theme.set', { label }))
 }
 
 // 初始化媒体查询与跨标签页 storage 监听（绝不在系统偏好变化时清除用户已固定的存储值）

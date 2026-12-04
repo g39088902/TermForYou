@@ -12,6 +12,13 @@ import { diskUsage } from './en/diskUsage'
 import { git } from './en/git'
 import { hud } from './en/hud'
 import { toast } from './en/toast'
+import { docker } from './en/docker'
+import { metrics } from './en/metrics'
+import { firewall } from './en/firewall'
+import { systemd } from './en/systemd'
+import { cron } from './en/cron'
+import { commands } from './en/commands'
+import { terminal } from './en/terminal'
 
 /**
  * 英文对照字典。类型为 `Messages`（由 zh.ts 结构推导），
@@ -34,5 +41,12 @@ export const en: Messages = {
   diskUsage,
   git,
   hud,
-  toast
+  toast,
+  docker,
+  metrics,
+  firewall,
+  systemd,
+  cron,
+  commands,
+  terminal
 }

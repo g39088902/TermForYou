@@ -39,11 +39,11 @@ function warnOnce(id: string, message: string): void {
   console.warn(message)
 }
 
-function lookup(dict: Messages, key: string): string {
+function lookup(dict: Messages, key: string): string | undefined {
   const value = key
     .split('.')
     .reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], dict)
-  return typeof value === 'string' ? value : ''
+  return typeof value === 'string' ? value : undefined
 }
 
 /**
@@ -66,13 +66,14 @@ function interpolate(template: string, params?: MessageParams): string {
 /** 取当前语言文案。组件模板里直接调用即可获得响应式更新。 */
 export function t(key: MessageKey, params?: MessageParams): string {
   const active = lookup(DICTS[localeRef.value], key)
-  const template = active || lookup(zh, key)
+  // 空字符串是合法译文（表示「这里不该有字」），只有 undefined 才算缺失。
+  const template = active !== undefined ? active : lookup(zh, key)
 
-  if (!template) {
+  if (template === undefined) {
     warnOnce(`missing:${key}`, `[i18n] 字典中不存在该 key：${key}`)
     return key
   }
-  if (!active && localeRef.value !== 'zh') {
+  if (active === undefined && localeRef.value !== 'zh') {
     warnOnce(`fallback:${key}`, `[i18n] 缺少 ${localeRef.value} 文案：${key}，已回退中文`)
   }
 
