@@ -136,17 +136,23 @@ export const store = reactive({
   firewallDeletingId: ''
 })
 
-const FALLBACK_EMPTY_HOST: ServerHost = {
-  id: '',
-  name: '未连接服务器',
-  ip: '--',
-  port: 22,
-  user: '--',
-  group: '未连接',
-  status: 'unconnected',
-  tags: [],
-  metricsStatus: 'idle',
-  connectionCount: 0
+/**
+ * 未连接任何主机时的占位对象。
+ * 必须是函数：文案依赖当前语言，模块加载时求值会在切换语言后永久停在旧语言。
+ */
+function emptyHost(): ServerHost {
+  return {
+    id: '',
+    name: t('hosts.empty.name'),
+    ip: '--',
+    port: 22,
+    user: '--',
+    group: t('hosts.empty.group'),
+    status: 'unconnected',
+    authTag: 'auto',
+    metricsStatus: 'idle',
+    connectionCount: 0
+  }
 }
 
 // 计算当前用户是否已连接任何服务器
@@ -157,9 +163,9 @@ export const hasConnectedHost = computed<boolean>(() => {
 // 计算当前激活的服务器对象 (若未连接，安全回退至空对象避免空指针)
 export const currentHost = computed<ServerHost>(() => {
   if (!store.activeHostId) {
-    return store.hosts[0] ?? FALLBACK_EMPTY_HOST
+    return store.hosts[0] ?? emptyHost()
   }
-  return store.hosts.find((h) => h.id === store.activeHostId) ?? store.hosts[0] ?? FALLBACK_EMPTY_HOST
+  return store.hosts.find((h) => h.id === store.activeHostId) ?? store.hosts[0] ?? emptyHost()
 })
 
 // 实时运行 AST 骨架聚类提炼引擎
@@ -185,7 +191,7 @@ export function showToast(msg: string) {
 // 核心：跨模块上下文跳转动作
 export function navigateWithContext(payload: CrossModuleLinkPayload) {
   if (!hasConnectedHost.value && payload.targetPage !== 'P0_HOSTS') {
-    showToast('请先在主机连接池中连接一台服务器')
+    showToast(t('toast.host.noneConnected'))
     store.activePage = 'P0_HOSTS'
     return
   }
@@ -217,6 +223,12 @@ export interface BackendSshHost {
 }
 
 const HOST_STATS_STORAGE_KEY = 'termforyou_host_stats'
+
+/**
+ * 主机来源分组标签。直接展示路径本身——它是数据不是 UI 文案，
+ * 之前写成「~/.ssh/config 本地配置」把中文混进了数据字段，切英文后会残留。
+ */
+const LOCAL_SSH_CONFIG_GROUP = '~/.ssh/config'
 
 interface LocalHostStat {
   connectionCount: number
@@ -282,7 +294,7 @@ export async function connectHost(hostId: string) {
   // 4. 立即启动该主机的性能采集、全景数据探测与定时轮询
   startMetricsPolling()
   if (!hostChanged) void inspectHost(hostId)
-  showToast(`已成功连接至「${host.name}」(${host.ip}) · 累计连接 ${host.connectionCount || 1} 次`)
+  showToast(t('toast.host.connected', { name: host.name, ip: host.ip, n: host.connectionCount || 1 }))
 }
 
 // 从本地 Python 后端加载真实 ~/.ssh/config 主机列表 (按连接次数降序)
@@ -299,9 +311,12 @@ export function updateHostAuthTags(host: ServerHost, authMethod?: string, hasPas
 
   // 1. 若在 ~/.ssh/config 明确指定了密钥路径，保持专属密钥标签
   if (host.identityFiles && host.identityFiles.length > 0) {
-    host.tags = ['密钥认证', ...host.identityFiles.map(k => k.split('/').pop() || 'key')]
+    host.authTag = 'custom_key'
+    host.keyFiles = host.identityFiles.map((k) => k.split('/').pop() || k)
     return
   }
+  // 密钥文件已从 ~/.ssh/config 移除时不能留下上一轮的残留文件名
+  host.keyFiles = []
 
   // 2. 未指定密钥时，根据真实探测结果动态更名
   const isPassword =
@@ -311,17 +326,17 @@ export function updateHostAuthTags(host: ServerHost, authMethod?: string, hasPas
     host.authMethod === 'password'
 
   if (isPassword) {
-    host.tags = ['密码认证']
+    host.authTag = 'password'
   } else if (
     authMethod === 'default_key' ||
     host.authMethod === 'default_key' ||
     (host.powerStatus === 'online' && !host.authFailed)
   ) {
     // 目标在线且非密码认证，说明系统通过全局默认私钥或 ssh-agent 成功免密接通
-    host.tags = ['默认密钥']
+    host.authTag = 'default_key'
   } else {
     // 离线或尚未探测时保留默认状态
-    host.tags = ['免密/密码认证']
+    host.authTag = 'auto'
   }
 }
 
@@ -340,10 +355,11 @@ export async function loadSshHostsFromBackend() {
           ip: h.hostname,
           port: h.port,
           user: h.user,
-          group: '~/.ssh/config 本地配置',
+          group: LOCAL_SSH_CONFIG_GROUP,
           status: 'unconnected',
           identityFiles: h.identity_files,
-          tags: h.identity_files.length > 0 ? ['密钥认证', ...h.identity_files.map(k => k.split('/').pop() || 'key')] : ['免密/密码认证'],
+          authTag: h.identity_files.length > 0 ? 'custom_key' : 'auto',
+          keyFiles: h.identity_files.map((k) => k.split('/').pop() || k),
           connectionCount: localStat?.connectionCount ?? 0,
           lastConnectedAt: localStat?.lastConnectedAt,
           metricsStatus: 'idle',
@@ -369,12 +385,12 @@ export async function deleteHostPermanently(hostId: string): Promise<boolean> {
       method: 'DELETE'
     })
     if (!res.ok) {
-      showToast(`删除服务器失败：后端接口响应异常 (${res.status})`)
+      showToast(t('toast.host.deleteFailed', { status: res.status }))
       return false
     }
   } catch {
     // 若后端连不上，提示用户
-    showToast(`无法连接后端服务，暂未能从本地配置文件中物理删除`)
+    showToast(t('toast.host.deleteOffline'))
     return false
   }
 
@@ -399,7 +415,7 @@ export async function deleteHostPermanently(hostId: string): Promise<boolean> {
     }
   }
 
-  showToast(`已持久彻底删除服务器「${hostName}」配置`)
+  showToast(t('toast.host.deleted', { name: hostName }))
   return true
 }
 
@@ -427,7 +443,7 @@ export async function addHostPermanently(payload: {
       })
     })
     if (res.ok) {
-      showToast(`已持久添加主机「${alias}」至 ~/.ssh/config`)
+      showToast(t('toast.host.added', { alias }))
     }
   } catch {
     // 忽略错误，前端先行
@@ -441,9 +457,10 @@ export async function addHostPermanently(payload: {
     ip,
     port,
     user,
-    group: '~/.ssh/config 本地配置',
+    group: LOCAL_SSH_CONFIG_GROUP,
     status: 'unconnected',
-    tags: ['自定义新增'],
+    authTag: 'custom',
+    keyFiles: [],
     metricsStatus: 'idle',
     powerStatus: 'checking',
     connectionCount: 0
@@ -485,7 +502,7 @@ export async function probeAllHosts(silent = false) {
   })
 
   if (!silent) {
-    showToast(`正在并发探测全部 ${store.hosts.length} 台服务器开机状态与全页面系统数据...`)
+    showToast(t('toast.host.probingAll', { n: store.hosts.length }))
   }
 
   try {
@@ -525,7 +542,7 @@ export async function probeAllHosts(silent = false) {
         host.authFailed = isAuthFailed
         if (isAuthFailed) {
           authFailedCount++
-          host.authMessage = probeRes.auth_message || m?.message || '密码错误或身份认证被拒绝 (Permission denied)'
+          host.authMessage = probeRes.auth_message || m?.message || t('hosts.authDenied')
           host.status = 'warning'
           host.metricsStatus = 'error'
         } else {
@@ -561,9 +578,15 @@ export async function probeAllHosts(silent = false) {
 
     if (!silent) {
       if (authFailedCount > 0) {
-        showToast(`全量探测完成：${onlineCount} 台连通正常，${authFailedCount} 台因密码不对未接通，${offlineCount} 台离线`)
+        showToast(
+          t('toast.host.probeAllDoneAuth', {
+            online: onlineCount,
+            authFailed: authFailedCount,
+            offline: offlineCount
+          })
+        )
       } else {
-        showToast(`全量探测完成：${onlineCount} 台在线（已同步全页面数据），${offlineCount} 台离线`)
+        showToast(t('toast.host.probeAllDone', { online: onlineCount, offline: offlineCount }))
       }
     }
   } catch (err) {
@@ -571,7 +594,7 @@ export async function probeAllHosts(silent = false) {
       if (h.powerStatus === 'checking') h.powerStatus = 'unknown'
     })
     if (!silent) {
-      showToast(`探测失败：后端服务未响应`)
+      showToast(t('toast.host.probeAllFailed'))
     }
   } finally {
     store.isProbingAll = false
@@ -599,7 +622,7 @@ export function toggleAutoProbe(targetState?: boolean) {
     localStorage.setItem('termforyou_auto_probe', next ? 'true' : 'false')
   }
   if (next) {
-    showToast('已开启自动探测：每 30 秒自动探测全部服务器开机状态')
+    showToast(t('toast.host.autoProbeOn'))
     initAutoProbeTimer()
     probeAllHosts(false)
   } else {
@@ -607,7 +630,7 @@ export function toggleAutoProbe(targetState?: boolean) {
       clearInterval(autoProbeInterval)
       autoProbeInterval = null
     }
-    showToast('已停用自动探测')
+    showToast(t('toast.host.autoProbeOff'))
   }
 }
 
@@ -1265,7 +1288,7 @@ export async function inspectHost(hostId: string) {
 export async function probeHost(hostId: string) {
   const host = store.hosts.find((h) => h.id === hostId)
   if (!host) return
-  showToast(`正在深度探测主机「${host.name}」开机状态及全页面数据...`)
+  showToast(t('toast.host.probingOne', { name: host.name }))
   host.powerStatus = 'checking'
   const inspectionVersion = beginInspectionLoad(hostId)
 
@@ -1294,7 +1317,7 @@ export async function probeHost(hostId: string) {
       )
       host.authFailed = isAuthFailed
       if (isAuthFailed) {
-        host.authMessage = probeRes.auth_message || probeRes.inspection?.message || '密码错误或身份认证被拒绝 (Permission denied)'
+        host.authMessage = probeRes.auth_message || probeRes.inspection?.message || t('hosts.authDenied')
         host.status = 'warning'
         host.metricsStatus = 'error'
       } else {
@@ -1332,12 +1355,20 @@ export async function probeHost(hostId: string) {
 
   // 状态反馈提示
   if (host.authFailed) {
-    showToast(`探测提示:「${host.name}」已开机，但因密码不对未接通 (身份认证失败)`)
+    showToast(t('toast.host.probeAuthFailed', { name: host.name }))
   } else if (host.powerStatus === 'online') {
-    showToast(`深度探测成功:「${host.name}」已开机 (响应 ${host.pingMs || 0}ms · CPU ${host.cpuUsage ?? '--'}%${host.os ? ` · ${host.os}` : ''})`)
+    // os 参数自带分隔符，为空串时整段消失，避免出现悬空的「 · 」
+    showToast(
+      t('toast.host.probeOk', {
+        name: host.name,
+        ms: host.pingMs || 0,
+        cpu: host.cpuUsage ?? '--',
+        os: host.os ? ` · ${host.os}` : ''
+      })
+    )
   } else {
     host.metricsStatus = 'error'
-    showToast(`探测完成:「${host.name}」未能连通 (目标可能关机或网络不可达)`)
+    showToast(t('toast.host.probeOffline', { name: host.name }))
   }
 }
 
@@ -1346,7 +1377,7 @@ export async function updateHostPassword(hostId: string, password: string): Prom
   const host = store.hosts.find((h) => h.id === hostId)
   if (!host) return false
 
-  showToast(`正在验证「${host.name}」的新连接密码...`)
+  showToast(t('toast.host.passwordChecking', { name: host.name }))
   try {
     const res = await fetch(`http://127.0.0.1:8000/api/v1/ssh/credentials/${encodeURIComponent(hostId)}`, {
       method: 'POST',
@@ -1354,14 +1385,14 @@ export async function updateHostPassword(hostId: string, password: string): Prom
       body: JSON.stringify({ password })
     })
     if (!res.ok) {
-      showToast('设置密码失败：后端服务异常')
+      showToast(t('toast.host.passwordBackend'))
       return false
     }
     const data = await res.json()
     if (data.auth_failed) {
       host.authFailed = true
-      host.authMessage = data.auth_message || '密码仍不正确，请重新输入'
-      showToast(`密码验证失败：服务器拒绝了该密码`)
+      host.authMessage = data.auth_message || t('hosts.password.wrong')
+      showToast(t('toast.host.passwordRejected'))
       return false
     }
 
@@ -1372,13 +1403,13 @@ export async function updateHostPassword(hostId: string, password: string): Prom
     host.status = 'online'
     host.hasCustomPassword = true
     updateHostAuthTags(host, 'password', true)
-    showToast(`密码验证成功！已连通服务器「${host.name}」并同步全页面数据`)
+    showToast(t('toast.host.passwordOk', { name: host.name }))
 
     // 重新探测全量数据
     await probeHost(hostId)
     return true
   } catch {
-    showToast(`提交密码失败：无法连接后端服务`)
+    showToast(t('toast.host.passwordSubmitFailed'))
     return false
   }
 }

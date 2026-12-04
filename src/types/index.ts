@@ -9,6 +9,12 @@ export type PageId =
   | 'P7_CRON'
   | 'P8_FIREWALL'
 
+/**
+ * 认证方式徽章。存稳定 code，不存已翻译文案——
+ * 文案在 `hosts.authTag.*` 里，渲染时才取，切换语言不会留下中文残留。
+ */
+export type HostAuthTag = 'custom_key' | 'password' | 'default_key' | 'auto' | 'custom'
+
 export interface ServerHost {
   id: string
   name: string
@@ -20,7 +26,9 @@ export interface ServerHost {
   kernel?: string
   uptime?: string
   status: 'online' | 'warning' | 'offline' | 'unconnected'
-  tags: string[]
+  authTag: HostAuthTag
+  /** 密钥文件名，属于远端数据，只展示不翻译。 */
+  keyFiles?: string[]
   identityFiles?: string[]
   authMethod?: 'password' | 'default_key' | 'custom_key'
   hasCustomPassword?: boolean
