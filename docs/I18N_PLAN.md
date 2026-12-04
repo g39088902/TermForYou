@@ -1,0 +1,154 @@
+# TermForYou 国际化（中 / 英）实施计划与进度
+
+> 面向接手的 AI Agent 与开发者。**规则**（怎么写文案、什么不许翻译）在 `AGENTS.md` 第 3.4 节，本文只讲**为什么这么设计、现在做到哪、下一步怎么切**。
+>
+> 最后更新：2026-12-04 · 基线 commit `8bebd0b` · 当前裸中文 **383 处 / 19 个 .vue 文件**
+
+---
+
+## 0. 三十秒上手
+
+```bash
+pnpm run i18n:scan    # 看还有多少模板裸中文、在哪些文件
+pnpm run build        # 字典结构校验：en 缺 key 或多 key 会直接失败
+```
+
+- 下一步是 **P2 主机池**（`HostsHubView.vue` 53 处 + store 主机域 toast）。
+- 不要动 `src/i18n/index.ts` 的语言判定，除非明确要改产品行为——`index.html` 有一份同源判定，必须同步改。
+- 改完必须 `pnpm run build` + 深浅主题截图，仓库无自动化测试。
+
+---
+
+## 1. 目标与不翻译边界
+
+**目标**：全界面中英双语，切换即时生效（不刷新），偏好持久化，`<html lang>` 与页面标题同步。
+
+**不翻译**（写进字典就是错）：
+
+| 类别 | 例子 |
+| :--- | :--- |
+| 终端输出 | 远端 stdout / stderr、shell 回显 |
+| 远端标识符 | 命令、文件路径与文件名、容器名、镜像名、systemd 单元名、cron 表达式 |
+| 日志与正文 | `journalctl` 内容、Docker 日志、文件内容 |
+| 原始指标值 | `en_US.UTF-8`、`nginx:1.25`、`/var/lib/docker` |
+
+判断标准一句话：**这段文本能不能直接复制到终端或别处使用**。能，就是数据，别翻译。
+
+---
+
+## 2. 架构决策（含理由，别再重新论证）
+
+| # | 决策 | 理由 |
+| :--- | :--- | :--- |
+| 1 | **自研 i18n 核心，不引入 vue-i18n** | `t()` 必须是普通函数，才能被 `workbenchStore.ts` 里 69 处 `showToast` 调用；vue-i18n 的 `useI18n()` 依赖 setup 上下文 |
+| 2 | **key 类型由 zh 字典推导**，`en.ts` 声明为 `Messages` | 缺 key / 多 key 卡在 `vue-tsc`，不需要额外的 key 对等校验脚本 |
+| 3 | **后端不存英文** | 服务端返回稳定 `code` + `params`，前端映射文案。避免「前端改了英文、后端还吐中文」的漂移，API / CLI 消费方也不受语言影响 |
+| 4 | **字典按命名空间分组，暂放单文件** | 当前 6 组共 59 条，`zh.ts` 约 100 行，可读。全部迁移完预计 400+ 条，P3/P4 期间跨过 300 条时再拆 `messages/zh/*.ts`——提前拆是过度设计 |
+| 5 | **复数用竖线语法** `{n} host\|{n} hosts` | 中文无复数变化，写竖线是噪音；英文写两段，`t()` 按 `params.n` 选，实现 5 行 |
+| 6 | **自动探测的语言不写盘** | 用户没手动选过就一直跟随浏览器；一旦手动点过（包括点自己正在用的语言）就锁定 |
+| 7 | **toast 存字符串快照，不存 key+params** | 切换语言瞬间已弹出的 toast 会保持原语言（存活 2.5s）。改成 key+params 要污染 70 个调用点，收益为零 |
+
+---
+
+## 3. 代码地图
+
+| 文件 | 职责 | 改动注意 |
+| :--- | :--- | :--- |
+| `src/i18n/types.ts` | `Messages` / `MessageKey` 类型推导 | 递归展开嵌套结构为 `group.key` 联合类型 |
+| `src/i18n/messages/zh.ts` | **主字典，类型基准** | 新增 key 一律先加这里 |
+| `src/i18n/messages/en.ts` | 英文对照 | 声明为 `Messages`，缺 key 构建失败 |
+| `src/i18n/index.ts` | `t()` / `setLocale()` / 语言判定 | 语言判定的注释写死了「index.html 有同源副本」 |
+| `src/components/layout/LanguageSwitcher.vue` | 顶栏 `中 / EN` 分段控件 | `h-6 min-w-7` 与 28px 主题按钮等高 |
+| `scripts/scan-hardcoded.mjs` | 扫 `<template>` 裸中文 | 默认只报告；`--fail` 才作为 CI 门禁 |
+| `index.html` | 内联脚本预置 `<html lang>` | 复制了 `detectLocale()` 的判定，改一处必须改两处 |
+| `AGENTS.md` §3.4 | 规则约束 | 新增约定的唯一登记处 |
+
+### API 速查
+
+```ts
+import { t, locale, localeTag, setLocale, toggleLocale, initLocale } from '@/i18n'
+
+t('hud.diskTitle', { used: 12, total: 40 }) // 插值；params.n 为数字时触发复数选择
+locale.value                                 // 'zh' | 'en'（只读，响应式）
+localeTag.value                              // 'zh-CN' | 'en-US'
+setLocale('en')                              // 唯一合法切法，同步 lang / title / 持久化
+```
+
+`t()` 在模板里直接调用即获得响应式：任何读 `locale` 的渲染函数都会在切换时重算。
+`showToast(t('toast.x', {...}))` 在调用瞬间求值，符合预期。
+
+---
+
+## 4. 进度看板
+
+| 阶段 | 范围 | 状态 | 裸中文 |
+| :--- | :--- | :--- | :--- |
+| **P0** | 骨架：i18n 核心、locale 状态、切换器、构建校验、扫描脚本、AGENTS 规则 | ✅ 已完成 `c8fb2c2` | 426 |
+| **P1** | 外壳：SidebarNav、TopSessionBar、MiniHudBar、跳转 toast | ✅ 已完成 `241dbec` | 383 |
+| **P2** | 主机池：`HostsHubView` 53 + store 主机域 toast（连接/探测/密码/删除/自动探测） | ⬜ 待做 | 目标 ≤ 300 |
+| **P3** | 文件管理：`FileBrowserPane` 24、`PermissionOwnershipPanel` 29、`GitStatusPanel` 13、`FileEditorDrawer` 13、`GitHistoryGraph` 6、`DirectoryBookmarksPanel` 6、`DirectoryDiskUsagePanel` 5、`FileManagerSidePanel` 2、`FileManagerView` 1 | ⬜ 待做 | 目标 ≤ 150 |
+| **P4** | 业务视图：`MetricsProcessView` 51、`FirewallSecurityView` 45、`DockerStudioView` 31、`TerminalWorkbenchView` 30、`SystemdManagerView` 21、`CommandIntelView` 20、`CronManagerView` 20、`RealXtermTerminal` 8、`DockerContainerDetails` 5 | ⬜ 待做 | 目标 0 |
+| **P5** | 后端 `code` + `params` 化；WS `auth` 首帧带 `lang` | ⬜ 待做 | — |
+| **P6** | `Intl` 时间/数字/体积；英文膨胀布局审计；PRD 与本文档收尾 | ⬜ 待做 | — |
+
+### P2 具体清单
+
+`HostsHubView.vue`（53 处）以卡片、按钮、确认框、空态为主，新建 `hosts` 命名空间。
+`workbenchStore.ts` 主机域 toast 约 40 处（`showToast` 模板字符串），归入 `toast.host.*`：
+
+- 连接成功：`已成功连接至「{name}」({ip}) · 累计连接 {count} 次`
+- 全量探测完成：在线 / 认证失败 / 离线三段计数，英文必须处理单复数
+- 删除主机、添加主机、自动探测开关、密码验证全链路
+
+### P5 后端清单
+
+`backend/main.py` 与 `metrics_collector.py` 共约 80 处含中文的用户可见回执（`message` / `detail` / WS 提示），典型：
+
+- `未找到主机: {alias}` → `host.not_found`
+- `已{启动|停止|重启}容器 {name}` → `docker.action_ok` + `params.action`
+- `已写入 / 已启用 / 已禁用远端 Crontab` → `cron.write_ok` / `cron.toggle_ok`
+- WS 终端里 6 条 ANSI 彩色提示（`正在连接…`、`认证失败…`）**只能由服务端决定语言**，所以 `auth` 帧要加可选 `lang`
+
+约定：`message` 字段保留作降级（未迁移端点仍显示中文），新增 `code` + `params`；前端优先用 `code` 映射。
+
+---
+
+## 5. 已知坑（踩过的，别再踩一次）
+
+1. **英文比中文长 30–60%**：侧边栏 `w-52`、表格 `whitespace-nowrap` 表头、徽章会挤。用 `min-w-*` + 允许增长，禁止加固定宽度硬撑。
+2. **大小写敏感匹配**：文件搜索、主机过滤用的是 `includes`，英文模式下必须 `toLowerCase()`，否则输入 `docker` 搜不到 `Docker`。
+3. **复数**：`{n} 个容器` / `{n} 台在线` 直译会变成 `1 containers`。一律 `t(key, { n })` + 竖线语法，不要每处自己写三元。
+4. **cron 自然语言生成器**（`CronManagerView`）：`describeCron` / `describeDayShift` / 时区换算 / 星期名是**中文句法**，不是字符串替换，需要独立的英文分支。P4 里单独估时。
+5. **`{{ t(...) }}` 多行插值**：Vue 的 whitespace condense 会吞掉换行，但复杂文案塞进模板会变难读。多参数时收进 `computed`（见 `MiniHudBar` 的 `firewallBadge`）。
+6. **终端区域不要动**：`AGENTS.md` 3.2 强制 `LANG=en_US.UTF-8`，与界面语言无关。终端里只有服务端自己生成的提示句需要翻译，远端输出永远不翻。
+7. **LocalStorage 白名单**：新增任何持久化 key 前先改 `AGENTS.md` §1.1，否则违反零凭据红线。当前 i18n 只允许 `termforyou_locale`。
+8. **首帧语言**：`index.html` 内联脚本与 `detectLocale()` 是两份实现。改了判定逻辑（比如新增 `ja`），两处都要改，否则刷新瞬间 `<html lang>` 会闪错。
+
+---
+
+## 6. 单页迁移流程（下一个会话照这个做）
+
+以 `HostsHubView.vue` 为例：
+
+1. `pnpm run i18n:scan` 拿到该文件的行号清单。
+2. 在 `zh.ts` 新增 `hosts` 命名空间，按「卡片 / 表单 / 空态 / 弹窗」分组，key 用语义而非拼音（`hosts.card.connect`、`hosts.empty.title`）。
+3. `en.ts` 同步补齐——**先写 en 再改模板**，否则中途构建失败会堆一堆错误。
+4. 模板替换：静态文本 → `{{ t('hosts.x') }}`；`title` / `aria-label` / `placeholder` → `:title="t('hosts.x')"`；带变量的 → `t('hosts.x', { name })`。
+5. `pnpm run build` 零错误。
+6. `pnpm run i18n:scan` 确认该文件归零。
+7. 起 `pnpm run dev`，切到 EN 截图，检查换行/截断；再切深色看对比度。
+8. 一个阶段一个 commit（`feat(i18n): ...`），提交信息里带上本阶段裸中文数的前后变化。
+
+**不要跨阶段摸鱼**：把 P4 的 key 塞进 P2 的 commit，会让 review 无法判断阶段是否完成。
+
+---
+
+## 7. 验收清单
+
+- [ ] `pnpm run build` 零错误
+- [ ] `pnpm run i18n:scan` 中本阶段文件归零（终端输出除外）
+- [ ] 中英各走一遍：连接主机 → 终端 → 文件 → Docker → Cron → 防火墙
+- [ ] 浅 / 深 × 中 / 英 4 张截图无溢出、无截断、无对比度问题
+- [ ] 切换语言不刷新页面，`<html lang>` 与标题同步变化
+- [ ] 刷新后语言偏好保留
+- [ ] 没有把远端数据（容器名、路径、命令）写进字典
