@@ -43,7 +43,7 @@ pnpm run build        # 字典结构校验：en 缺 key 或多 key 会直接失�
 | 1 | **自研 i18n 核心，不引入 vue-i18n** | `t()` 必须是普通函数，才能被 `workbenchStore.ts` 里 69 处 `showToast` 调用；vue-i18n 的 `useI18n()` 依赖 setup 上下文 |
 | 2 | **key 类型由 zh 字典推导**，`en.ts` 声明为 `Messages` | 缺 key / 多 key 卡在 `vue-tsc`，不需要额外的 key 对等校验脚本 |
 | 3 | **后端不存英文** | 服务端返回稳定 `code` + `params`，前端映射文案。避免「前端改了英文、后端还吐中文」的漂移，API / CLI 消费方也不受语言影响 |
-| 4 | **字典按命名空间分组，暂放单文件** | 当前 6 组共 59 条，`zh.ts` 约 100 行，可读。全部迁移完预计 400+ 条，P3/P4 期间跨过 300 条时再拆 `messages/zh/*.ts`——提前拆是过度设计 |
+| 4 | **字典按域拆分：`messages/{zh,en}/<域>.ts`，`zh.ts` / `en.ts` 只做汇总** | P0–P2 时单文件 150 条还能读；P3 结束已 392 条、521 行，再堆就找不到 key。域文件与 `zh.ts` 里的一行汇总一一对应，新增域只加一行 |
 | 5 | **复数用竖线语法** `{n} host\|{n} hosts` | 中文无复数变化，写竖线是噪音；英文写两段，`t()` 按 `params.n` 选，实现 5 行 |
 | 6 | **自动探测的语言不写盘** | 用户没手动选过就一直跟随浏览器；一旦手动点过（包括点自己正在用的语言）就锁定 |
 | 7 | **toast 存字符串快照，不存 key+params** | 切换语言瞬间已弹出的 toast 会保持原语言（存活 2.5s）。改成 key+params 要污染 70 个调用点，收益为零 |
@@ -55,8 +55,10 @@ pnpm run build        # 字典结构校验：en 缺 key 或多 key 会直接失�
 | 文件 | 职责 | 改动注意 |
 | :--- | :--- | :--- |
 | `src/i18n/types.ts` | `Messages` / `MessageKey` 类型推导 | 递归展开嵌套结构为 `group.key` 联合类型 |
-| `src/i18n/messages/zh.ts` | **主字典，类型基准** | 新增 key 一律先加这里 |
-| `src/i18n/messages/en.ts` | 英文对照 | 声明为 `Messages`，缺 key 构建失败 |
+| `src/i18n/messages/zh.ts` | **主字典汇总入口，类型基准** | 只有 import 与 13 行按域汇总；新增域要在这里加一行 |
+| `src/i18n/messages/zh/<域>.ts` | 各域中文文案（`hosts` / `files` / `editor` / `permission` / `bookmarks` / `diskUsage` / `git` / `hud` / `toast` / `app` / `common` / `nav` / `topbar`） | 新增 key 一律先加这里 |
+| `src/i18n/messages/en.ts` | 英文汇总，声明为 `Messages` | 缺 key / 多 key 构建失败 |
+| `src/i18n/messages/en/<域>.ts` | 与 zh 侧同名同域的英文对照 | 文件名必须与 zh 侧一一对应 |
 | `src/i18n/index.ts` | `t()` / `setLocale()` / 语言判定 | 语言判定的注释写死了「index.html 有同源副本」 |
 | `src/components/layout/LanguageSwitcher.vue` | 顶栏 `中 / EN` 分段控件 | `h-6 min-w-7` 与 28px 主题按钮等高 |
 | `scripts/scan-hardcoded.mjs` | 扫 `<template>` 裸中文 | 默认只报告；`--fail` 才作为 CI 门禁 |
@@ -134,6 +136,7 @@ setLocale('en')                              // 唯一合法切法，同步 lang
 8. **首帧语言**：`index.html` 内联脚本与 `detectLocale()` 是两份实现。改了判定逻辑（比如新增 `ja`），两处都要改，否则刷新瞬间 `<html lang>` 会闪错。
 9. **复数只认参数名 `n`**：`selectPlural()` 仅在 `params.n` 是数字时才按竖线选分支。写成 `{count} connection|{count} connections` 会把竖线原样吐到界面上。计数参数一律命名 `n`（如 `t('toast.host.connected', { name, ip, n: count })`）。
 10. **ESLint/TS 看不见的文案残留**：`pnpm run i18n:scan` 只扫 `.vue` 的 `<template>`，**扫不到 `.ts`、也扫不到 `<script setup>` 里的 `showToast`**。文件域已在 P3 清零，剩下的是 `workbenchStore.ts` 里进程 / Docker / Systemd / Cron / 防火墙 / 主题相关的 `showToast`，P4 收尾时必须单独 grep 中文过一遍。组件内的 `title`、`aria-label` 同理，别只盯着 `<template>` 的文字节点。
+11. **新增一个「域」要改三处**：`messages/zh/<域>.ts`、`messages/en/<域>.ts`、两个汇总入口各加一行。只写域文件不加汇总，`t()` 会提示 key 不存在（类型上直接报错，不会静默失败）。
 
 ---
 
@@ -142,7 +145,7 @@ setLocale('en')                              // 唯一合法切法，同步 lang
 以已完成的 `HostsHubView.vue` / 文件管理 9 件套为范本（P4 建议从 `MetricsProcessView.vue` 开始）：
 
 1. `pnpm run i18n:scan` 拿到该文件的行号清单。
-2. 在 `zh.ts` 新增命名空间，按「卡片 / 表单 / 空态 / 弹窗」分组，key 用语义而非拼音（`hosts.add.aliasPlaceholder`、`hosts.empty.name`）。
+2. 在 `messages/zh/<域>.ts` 新增 key（文件管理用 `files.ts`，主机池用 `hosts.ts`），按「卡片 / 表单 / 空态 / 弹窗」分组，key 用语义而非拼音（`hosts.add.aliasPlaceholder`、`hosts.empty.name`）。**要开新域时**：新增 `messages/zh/<新域>.ts` + `messages/en/<新域>.ts`，再到 `zh.ts` / `en.ts` 各加一行汇总，否则 key 不进 `MessageKey`。
 3. `en.ts` 同步补齐——**先写 en 再改模板**，否则中途构建失败会堆一堆错误。
 4. 模板替换：静态文本 → `{{ t('hosts.x') }}`；`title` / `aria-label` / `placeholder` → `:title="t('hosts.x')"`；带变量的 → `t('hosts.x', { name })`。
 5. `pnpm run build` 零错误。
