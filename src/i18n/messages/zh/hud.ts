@@ -1,0 +1,27 @@
+/** hud 域中文文案。key 类型由 zh.ts 汇总后推导，本文件不单独声明类型。 */
+export const hud = {
+  hostTitle: '系统内核: {kernel} | 运行时间: {uptime}',
+  pending: '待检测',
+  osProbePending: '待探测',
+  osUnknown: '系统待检测',
+  osTitle: '操作系统完整版本: {os}\n系统内核: {kernel}',
+  cpuTitle: '点击查看性能与进程详情 (Load: {load})',
+  diskTitle: '根分区已用 {used}GB / 共 {total}GB',
+  diskTitleFallback: '点击进入文件管理',
+  netTitle: '网络实时吞吐量 (基于 /proc/net/dev 差值计算)',
+  pollTitle: '免 Agent 纳秒级采集：默认每 3 秒自动轮询更新，点击立即手动采样',
+  disconnected: '待连线',
+  polling: '3s 轮询',
+  firewallState: '{backend}: {state}',
+  firewallOn: '防护中',
+  firewallOff: '未开启',
+  firewallUnknown: '防火墙: 未检测',
+  firewallTitleOn: '宿主机底层防火墙: {backend} | 状态: 运行中且生效\n点击直达防火墙管理与端口矩阵',
+  firewallTitleOff: '宿主机底层防火墙: {backend} | 状态: 服务未激活或已停止\n点击直达防火墙管理与端口矩阵',
+  firewallTitleNone: '尚未探测到防火墙状态',
+  cwdTitle: '点击在文件管理全屏页打开该路径',
+  reasonMetrics: '从顶部 Mini HUD 查看 CPU 与内存实时归因',
+  reasonFiles: '从顶部 Mini HUD 检查目录磁盘占用',
+  reasonFirewall: '从顶部 Mini HUD 检查防火墙与监听端口放行状态',
+  reasonCwd: '在文件管理器打开当前终端工作目录 {path}'
+} as const
