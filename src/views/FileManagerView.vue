@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { currentHost, fetchRemoteDirectory, showToast, store } from '@/stores/workbenchStore'
+import { t } from '@/i18n'
 import { useGitStatus } from '@/composables/useGitStatus'
 import type { FileEntry } from '@/types'
 import FileBrowserPane from '@/components/file-manager/FileBrowserPane.vue'
@@ -34,7 +35,7 @@ watch(currentCwd, () => {
 
 async function navigateToDirectory(path: string) {
   const ok = await fetchRemoteDirectory(path)
-  if (ok) showToast(`已切换远程工作目录至 ${currentCwd.value}`)
+  if (ok) showToast(t('files.toast.cwdChanged', { path: currentCwd.value }))
 }
 
 async function handlePermissionApplied() {
@@ -49,7 +50,7 @@ function refreshGit() {
 
 <template>
   <div class="p-5 h-full min-h-0 flex flex-col lg:flex-row gap-4 overflow-hidden">
-    <main class="flex-1 min-h-0 min-w-0 bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden" aria-label="文件目录展示区">
+    <main class="flex-1 min-h-0 min-w-0 bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden" :aria-label="t('files.view.aria')">
       <FileBrowserPane v-model:selected-target="selectedTarget" />
     </main>
 

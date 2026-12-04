@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { GitCommitHorizontal, Loader2 } from 'lucide-vue-next'
 import type { GitHistoryEntry } from '@/types'
+import { t } from '@/i18n'
 
 const props = defineProps<{
   history: GitHistoryEntry[]
@@ -29,22 +30,22 @@ const graphWidth = computed(() => {
 </script>
 
 <template>
-  <section class="flex flex-col min-h-0" aria-label="Git 提交历史图">
+  <section class="flex flex-col min-h-0" :aria-label="t('git.history.aria')">
     <div class="flex items-center justify-between gap-2 mb-2">
       <h3 class="flex items-center gap-1.5 text-[11px] font-bold text-slate-200">
         <GitCommitHorizontal class="w-3.5 h-3.5 text-violet-400" />
-        <span>提交历史图</span>
+        <span>{{ t('git.history.title') }}</span>
       </h3>
-      <span class="text-[10px] text-slate-500">当前 HEAD 最近 {{ history.length }} 条</span>
+      <span class="text-[10px] text-slate-500">{{ t('git.history.recent', { n: history.length }) }}</span>
     </div>
 
     <div v-if="loading" class="py-8 flex items-center justify-center gap-2 text-xs text-slate-400">
       <Loader2 class="w-4 h-4 animate-spin text-violet-400" />
-      <span>正在读取提交历史...</span>
+      <span>{{ t('git.history.loading') }}</span>
     </div>
 
     <div v-else-if="history.length === 0" class="py-8 text-center text-xs text-slate-500 border border-dashed border-slate-800 rounded-lg">
-      仓库尚无提交
+      {{ t('git.history.empty') }}
     </div>
 
     <div v-else class="min-h-0 overflow-auto rounded-lg border border-slate-800 bg-slate-950/60">
@@ -71,7 +72,7 @@ const graphWidth = computed(() => {
     </div>
 
     <p v-if="truncated" class="mt-2 text-[10px] text-amber-300">
-      历史记录较多，当前仅展示最近 {{ history.length }} 条。
+      {{ t('git.history.truncated', { n: history.length }) }}
     </p>
   </section>
 </template>

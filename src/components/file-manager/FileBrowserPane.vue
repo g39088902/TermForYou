@@ -9,6 +9,7 @@ import {
   fetchSingleDirSize
 } from '@/stores/workbenchStore'
 import type { FileEntry } from '@/types'
+import { t } from '@/i18n'
 import {
   FolderOpen,
   FileCode2,
@@ -85,6 +86,16 @@ function formatSize(bytes: number): string {
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
 }
+
+/**
+ * 窄屏卡片式布局用 CSS 自定义属性注入列名（见 style.css 的 .table-wrapper::before）。
+ * 值必须带引号，因为要喂给 `content`。
+ */
+const tableLabels = computed(() => ({
+  '--label-2': `'${t('files.browser.colPermission')}'`,
+  '--label-3': `'${t('files.browser.colOwner')}'`,
+  '--label-4': `'${t('files.browser.colSize')}'`
+}))
 
 function isArchiveFile(name: string): boolean {
   const low = name.toLowerCase()
@@ -227,7 +238,7 @@ async function jumpToDir(path: string) {
   lastSelectedPath.value = null
   const ok = await loadDirectory(path)
   if (ok) {
-    showToast(`已切换远程工作目录至 ${currentHost.value.currentCwd}`)
+    showToast(t('files.toast.cwdChanged', { path: currentHost.value.currentCwd || path }))
   }
 }
 
@@ -236,9 +247,9 @@ async function recalculateSingleDir(dirPath: string) {
   const name = dirPath.split('/').filter(Boolean).pop() || dirPath
   const size = await fetchSingleDirSize(dirPath)
   if (size !== null) {
-    showToast(`已测算「${name}」真实占用: ${formatSize(size)}`)
+    showToast(t('files.toast.dirMeasured', { name, size: formatSize(size) }))
   } else {
-    showToast(`测算「${name}」失败或超时`)
+    showToast(t('files.toast.dirMeasureFailed', { name }))
   }
 }
 
@@ -356,14 +367,14 @@ async function submitActionDialog() {
       })
       const data = await res.json()
       if (res.ok && data.status === 'ok') {
-        showToast(`已创建文件: ${fullPath}`)
+        showToast(t('files.toast.fileCreated', { path: fullPath }))
         closeActionDialog()
         await loadDirectory(currentCwd.value)
         if (dialogOpenEditorAfterTouch.value) {
           openFileInEditor(fullPath)
         }
       } else {
-        showToast(data.message || '新建文件失败')
+        showToast(data.message || t('files.toast.fileCreateFailed'))
       }
     } else if (mode === 'mkdir') {
       const name = dialogInputName.value.trim()
@@ -380,11 +391,11 @@ async function submitActionDialog() {
       })
       const data = await res.json()
       if (res.ok && data.status === 'ok') {
-        showToast(`已创建目录: ${fullPath}`)
+        showToast(t('files.toast.dirCreated', { path: fullPath }))
         closeActionDialog()
         await loadDirectory(currentCwd.value)
       } else {
-        showToast(data.message || '新建目录失败')
+        showToast(data.message || t('files.toast.dirCreateFailed'))
       }
     } else if (mode === 'rename' && dialogTargetFile.value) {
       const newInput = dialogInputName.value.trim()
@@ -401,11 +412,11 @@ async function submitActionDialog() {
       })
       const data = await res.json()
       if (res.ok && data.status === 'ok') {
-        showToast(data.message || `已重命名至 ${newPath}`)
+        showToast(data.message || t('files.toast.renamed', { path: newPath }))
         closeActionDialog()
         await loadDirectory(currentCwd.value)
       } else {
-        showToast(data.message || '重命名失败')
+        showToast(data.message || t('files.toast.renameFailed'))
       }
     } else if (mode === 'delete' && dialogTargetFiles.value.length > 0) {
       const targetPaths = dialogTargetFiles.value.map((f) => f.path)
@@ -419,16 +430,16 @@ async function submitActionDialog() {
       })
       const data = await res.json()
       if (res.ok && data.status === 'ok') {
-        showToast(data.message || `已成功删除 ${targetPaths.length} 个项目`)
+        showToast(data.message || t('files.toast.deleted', { n: targetPaths.length }))
         selectedPaths.value = new Set([...selectedPaths.value].filter((p) => !targetPaths.includes(p)))
         closeActionDialog()
         await loadDirectory(currentCwd.value)
       } else {
-        showToast(data.message || '删除失败')
+        showToast(data.message || t('files.toast.deleteFailed'))
       }
     }
   } catch {
-    showToast('操作失败：无法连接后端服务')
+    showToast(t('files.toast.backendUnreachable'))
   } finally {
     isOperating.value = false
   }
@@ -451,7 +462,7 @@ async function compressSelectedEntries() {
   const ts = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)
   const outputPath = joinRemotePath(currentCwd.value, `${baseName}_${ts}.tar.gz`)
 
-  showToast(`正在将选中的 ${paths.length} 个项目打包至 ${outputPath} ...`)
+  showToast(t('files.toast.packingSelected', { n: paths.length, path: outputPath }))
   try {
     const res = await fetch(`http://127.0.0.1:8000/api/v1/ssh/files/${encodeURIComponent(hostId)}/archive`, {
       method: 'POST',
@@ -465,13 +476,13 @@ async function compressSelectedEntries() {
     })
     const data = await res.json()
     if (res.ok && data.status === 'ok') {
-      showToast(data.message || `已成功打包生成: ${outputPath}`)
+      showToast(data.message || t('files.toast.packed', { path: outputPath }))
       await loadDirectory(currentCwd.value)
     } else {
-      showToast(data.message || '打包压缩失败')
+      showToast(data.message || t('files.toast.packFailed'))
     }
   } catch {
-    showToast('打包失败：无法连接后端服务')
+    showToast(t('files.toast.packBackendUnreachable'))
   }
 }
 
@@ -486,7 +497,7 @@ async function downloadSelectedEntries() {
     return
   }
 
-  showToast(`正在批量打包并下载选中的 ${list.length} 个项目...`)
+  showToast(t('files.toast.downloadingSelected', { n: list.length }))
   const paths = list.map((f) => f.path)
 
   try {
@@ -500,7 +511,7 @@ async function downloadSelectedEntries() {
     )
     if (!res.ok) {
       const err = await res.json().catch(() => ({}))
-      showToast(err.detail || '批量下载失败')
+      showToast(err.detail || t('files.toast.downloadFailed'))
       return
     }
 
@@ -523,9 +534,9 @@ async function downloadSelectedEntries() {
     a.click()
     document.body.removeChild(a)
     window.URL.revokeObjectURL(url)
-    showToast(`批量下载已开始: ${filename}`)
+    showToast(t('files.toast.downloadStarted', { name: filename }))
   } catch {
-    showToast('批量下载失败：网络或连接异常')
+    showToast(t('files.toast.downloadNetworkFailed'))
   }
 }
 
@@ -555,13 +566,13 @@ async function duplicateFile(file: FileEntry) {
     })
     const data = await res.json()
     if (res.ok && data.status === 'ok') {
-      showToast(`已创建副本: ${destPath}`)
+      showToast(t('files.toast.duplicated', { path: destPath }))
       await loadDirectory(currentCwd.value)
     } else {
-      showToast(data.message || '复制文件失败')
+      showToast(data.message || t('files.toast.copyFailed'))
     }
   } catch {
-    showToast('复制失败：无法连接后端服务')
+    showToast(t('files.toast.copyBackendUnreachable'))
   }
 }
 
@@ -574,7 +585,7 @@ async function compressTarget(targetPath?: string) {
   const ts = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)
   const outputPath = joinRemotePath(currentCwd.value, `${baseName}_${ts}.tar.gz`)
 
-  showToast(`正在打包压缩 ${pathToPack} ...`)
+  showToast(t('files.toast.packing', { path: pathToPack }))
   try {
     const res = await fetch(`http://127.0.0.1:8000/api/v1/ssh/files/${encodeURIComponent(hostId)}/archive`, {
       method: 'POST',
@@ -588,13 +599,13 @@ async function compressTarget(targetPath?: string) {
     })
     const data = await res.json()
     if (res.ok && data.status === 'ok') {
-      showToast(data.message || `已打包生成: ${outputPath}`)
+      showToast(data.message || t('files.toast.packOneDone', { path: outputPath }))
       await loadDirectory(currentCwd.value)
     } else {
-      showToast(data.message || '打包压缩失败')
+      showToast(data.message || t('files.toast.packFailed'))
     }
   } catch {
-    showToast('打包失败：无法连接后端服务')
+    showToast(t('files.toast.packBackendUnreachable'))
   }
 }
 
@@ -602,7 +613,7 @@ async function extractArchive(file: FileEntry) {
   const hostId = store.activeHostId
   if (!hostId) return
 
-  showToast(`正在解压 ${file.name} 至 ${currentCwd.value} ...`)
+  showToast(t('files.toast.extracting', { name: file.name, cwd: currentCwd.value }))
   try {
     const res = await fetch(`http://127.0.0.1:8000/api/v1/ssh/files/${encodeURIComponent(hostId)}/archive`, {
       method: 'POST',
@@ -616,13 +627,13 @@ async function extractArchive(file: FileEntry) {
     })
     const data = await res.json()
     if (res.ok && data.status === 'ok') {
-      showToast(data.message || `已解压 ${file.name}`)
+      showToast(data.message || t('files.toast.extracted', { name: file.name }))
       await loadDirectory(currentCwd.value)
     } else {
-      showToast(data.message || '解压失败')
+      showToast(data.message || t('files.toast.extractFailed'))
     }
   } catch {
-    showToast('解压失败：无法连接后端服务')
+    showToast(t('files.toast.extractBackendUnreachable'))
   }
 }
 
@@ -639,8 +650,8 @@ function downloadRemoteEntry(file: FileEntry) {
   document.body.removeChild(a)
   showToast(
     file.isDir
-      ? `正在将目录「${file.name}」打包为 .tar.gz 下载...`
-      : `开始下载文件: ${file.name}`
+      ? t('files.toast.downloadDirStarted', { name: file.name })
+      : t('files.toast.downloadFileStarted', { name: file.name })
   )
 }
 
@@ -660,11 +671,11 @@ async function uploadFilesList(files: FileList | File[]) {
   try {
     for (const file of Array.from(files)) {
       if (store.activeHostId !== hostId || currentCwd.value !== cwd) {
-        showToast('主机或目录已变化，已停止后续上传')
+        showToast(t('files.toast.uploadAborted'))
         break
       }
       const remotePath = joinRemotePath(cwd, file.name)
-      showToast(`正在上传 ${file.name} (${formatSize(file.size)}) -> ${remotePath} ...`)
+      showToast(t('files.toast.uploading', { name: file.name, size: formatSize(file.size), path: remotePath }))
       const buf = await file.arrayBuffer()
       const res = await fetch(
         `http://127.0.0.1:8000/api/v1/ssh/files/${encodeURIComponent(hostId)}/upload?path=${encodeURIComponent(remotePath)}&sudo=${needSudo}`,
@@ -678,17 +689,17 @@ async function uploadFilesList(files: FileList | File[]) {
       if (res.ok && data.status === 'ok') {
         successCount++
       } else {
-        showToast(data.message || `上传 ${file.name} 失败`)
+        showToast(data.message || t('files.toast.uploadFailed', { name: file.name }))
       }
     }
     if (successCount > 0) {
-      showToast(`已成功上传 ${successCount} 个文件至 ${cwd}`)
+      showToast(t('files.toast.uploadDone', { n: successCount, cwd }))
       if (store.activeHostId === hostId && currentCwd.value === cwd) {
         await loadDirectory(cwd)
       }
     }
   } catch {
-    showToast('上传失败：无法连接后端服务')
+    showToast(t('files.toast.uploadBackendUnreachable'))
   } finally {
     isUploading.value = false
     if (fileInputRef.value) {
@@ -805,7 +816,7 @@ onUnmounted(() => {
         class="absolute inset-0 bg-cyan-950/85 border-2 border-dashed border-cyan-400 rounded-xl z-30 flex flex-col items-center justify-center gap-2 pointer-events-none"
       >
         <Upload class="w-10 h-10 text-cyan-300 animate-bounce" />
-        <div class="text-sm font-bold text-cyan-200">松开鼠标立即通过 SFTP 上传至当前目录</div>
+        <div class="text-sm font-bold text-cyan-200">{{ t('files.browser.dropHint') }}</div>
         <div class="text-xs font-mono text-cyan-300">{{ currentCwd }}</div>
       </div>
 
@@ -816,7 +827,7 @@ onUnmounted(() => {
             type="button"
             @click="goUpDirectory"
             :disabled="currentCwd === '/'"
-            title="返回上级目录 (..)"
+            :title="t('files.browser.upTitle')"
             class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 cursor-pointer"
           >
             <ArrowUp class="w-3.5 h-3.5" />
@@ -824,7 +835,7 @@ onUnmounted(() => {
           <button
             type="button"
             @click="jumpToDir('~')"
-            title="进入用户家目录 (~)"
+            :title="t('files.browser.homeTitle')"
             class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
           >
             <Home class="w-3.5 h-3.5" />
@@ -832,7 +843,7 @@ onUnmounted(() => {
           <button
             type="button"
             @click="loadDirectory(currentCwd)"
-            title="刷新当前目录"
+            :title="t('files.browser.refreshTitle')"
             class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
           >
             <RefreshCw class="w-3.5 h-3.5" :class="store.filesLoading ? 'animate-spin text-cyan-400' : ''" />
@@ -842,7 +853,7 @@ onUnmounted(() => {
           <div
             v-if="!isEditingPath"
             @click="startEditPath"
-            title="点击直接输入路径跳转"
+            :title="t('files.browser.pathEditTitle')"
             class="flex-1 flex items-center gap-0.5 px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 hover:border-cyan-500/50 font-mono text-xs overflow-x-auto cursor-text"
           >
             <button
@@ -873,8 +884,8 @@ onUnmounted(() => {
               ref="pathInputRef"
               v-model="pathInputVal"
               type="text"
-              placeholder="输入远程绝对路径，按回车跳转..."
-              aria-label="远程目录路径输入"
+              :placeholder="t('files.browser.pathPlaceholder')"
+              :aria-label="t('files.browser.pathAria')"
               @blur="submitPathInput"
               @keydown.esc="isEditingPath = false"
               class="w-full px-2.5 py-1 rounded-lg bg-slate-950 border border-cyan-500 font-mono text-xs text-amber-300 focus:outline-none"
@@ -889,16 +900,16 @@ onUnmounted(() => {
             <input
               v-model="searchQuery"
               type="search"
-              placeholder="过滤当前目录文件名..."
-              aria-label="过滤当前目录文件名"
-              class="pl-8 pr-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 focus:border-cyan-500/60 text-xs text-slate-200 focus:outline-none w-44"
+              :placeholder="t('files.browser.searchPlaceholder')"
+              :aria-label="t('files.browser.searchAria')"
+              class="pl-8 pr-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 focus:border-cyan-500/60 text-xs text-slate-200 focus:outline-none w-52"
             />
           </div>
 
           <button
             type="button"
             @click="toggleHiddenFiles"
-            :title="store.showHiddenFiles ? '当前已显示隐藏文件 (.dot)，点击隐藏' : '当前已隐藏 .dot 文件，点击显示'"
+            :title="store.showHiddenFiles ? t('files.browser.hiddenShownTitle') : t('files.browser.hiddenHiddenTitle')"
             :class="[
               'flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs border cursor-pointer transition',
               store.showHiddenFiles
@@ -908,7 +919,7 @@ onUnmounted(() => {
           >
             <Eye v-if="store.showHiddenFiles" class="w-3.5 h-3.5" />
             <EyeOff v-else class="w-3.5 h-3.5" />
-            <span>隐藏文件</span>
+            <span>{{ t('files.browser.hiddenLabel') }}</span>
           </button>
         </div>
       </div>
@@ -922,7 +933,7 @@ onUnmounted(() => {
             class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 cursor-pointer"
           >
             <FilePlus class="w-3.5 h-3.5 text-emerald-400" />
-            <span>新建文件</span>
+            <span>{{ t('files.browser.newFile') }}</span>
           </button>
 
           <button
@@ -931,7 +942,7 @@ onUnmounted(() => {
             class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 cursor-pointer"
           >
             <FolderPlus class="w-3.5 h-3.5 text-amber-400" />
-            <span>新建文件夹</span>
+            <span>{{ t('files.browser.newFolder') }}</span>
           </button>
 
           <button
@@ -942,12 +953,12 @@ onUnmounted(() => {
           >
             <Loader2 v-if="isUploading" class="w-3.5 h-3.5 animate-spin" />
             <Upload v-else class="w-3.5 h-3.5 text-cyan-400" />
-            <span>{{ isUploading ? '上传中...' : 'SFTP 上传文件' }}</span>
+            <span>{{ isUploading ? t('files.browser.uploading') : t('files.browser.upload') }}</span>
           </button>
 
-          <label class="flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] text-amber-300 cursor-pointer" title="默认关闭；仅在需要写入受保护目录时显式启用">
+          <label class="flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] text-amber-300 cursor-pointer" :title="t('files.browser.sudoUploadTitle')">
             <input v-model="uploadUseSudo" type="checkbox" class="rounded" :disabled="isUploading" />
-            <span>sudo 上传</span>
+            <span>{{ t('files.browser.sudoUpload') }}</span>
           </label>
 
           <button
@@ -957,14 +968,14 @@ onUnmounted(() => {
           >
             <Archive class="w-3.5 h-3.5 text-amber-400" />
             <span>
-              {{ selectedFileForChmod ? `打包「${selectedFileForChmod.name}」` : '一键打包 .tar.gz' }}
+              {{ selectedFileForChmod ? t('files.browser.packOne', { name: selectedFileForChmod.name }) : t('files.browser.packDefault') }}
             </span>
           </button>
         </div>
 
         <div class="flex items-center gap-2">
           <span class="text-[11px] font-mono text-slate-400">
-            共 {{ filteredFiles.length }} 项
+            {{ t('files.browser.totalItems', { n: filteredFiles.length }) }}
           </span>
         </div>
       </div>
@@ -976,12 +987,11 @@ onUnmounted(() => {
       >
         <div class="flex items-center gap-2">
           <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 font-mono font-bold text-xs border border-cyan-500/40">
-            已选择 {{ selectedFiles.length }} 项
+            {{ t('files.browser.selected', { n: selectedFiles.length }) }}
           </span>
           <span class="text-slate-400 text-xs hidden sm:inline">
-            (Shift 范围多选 · Ctrl/⌘ 点选加减 · Ctrl/⌘+A 全选)
-          </span>
-        </div>
+            {{ t('files.browser.selectionHint') }}
+          </span>        </div>
 
         <div class="flex items-center gap-2 flex-wrap">
           <!-- 批量下载 -->
@@ -989,10 +999,10 @@ onUnmounted(() => {
             type="button"
             @click="downloadSelectedEntries"
             class="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs cursor-pointer shadow-xs transition"
-            :title="selectedFiles.length === 1 ? '下载所选文件' : '将选中的多个项目自动打包为 .tar.gz 下载'"
+            :title="selectedFiles.length === 1 ? t('files.browser.downloadOneTitle') : t('files.browser.downloadManyTitle')"
           >
             <Download class="w-3.5 h-3.5" />
-            <span>批量下载 ({{ selectedFiles.length }})</span>
+            <span>{{ t('files.browser.batchDownload', { n: selectedFiles.length }) }}</span>
           </button>
 
           <!-- 批量打包 -->
@@ -1000,10 +1010,10 @@ onUnmounted(() => {
             type="button"
             @click="compressSelectedEntries"
             class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs cursor-pointer transition"
-            title="将选中的多个项目打包为 .tar.gz"
+            :title="t('files.browser.batchPackTitle')"
           >
             <Archive class="w-3.5 h-3.5 text-amber-400" />
-            <span>批量打包</span>
+            <span>{{ t('files.browser.batchPack') }}</span>
           </button>
 
           <!-- 批量删除 -->
@@ -1011,10 +1021,10 @@ onUnmounted(() => {
             type="button"
             @click="openBatchDeleteDialog"
             class="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/40 font-medium text-xs cursor-pointer transition"
-            title="批量删除选中的项目（支持 sudo 提权）"
+            :title="t('files.browser.batchDeleteTitle')"
           >
             <Trash2 class="w-3.5 h-3.5 text-rose-400" />
-            <span>批量删除 ({{ selectedFiles.length }})</span>
+            <span>{{ t('files.browser.batchDelete', { n: selectedFiles.length }) }}</span>
           </button>
 
           <!-- 清除多选 -->
@@ -1022,25 +1032,25 @@ onUnmounted(() => {
             type="button"
             @click="selectedPaths = new Set(); lastSelectedPath = null"
             class="flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-slate-200 text-xs cursor-pointer transition"
-            title="取消选择 (Esc)"
+            :title="t('files.browser.clearSelectionTitle')"
           >
             <X class="w-3.5 h-3.5" />
-            <span>取消</span>
+            <span>{{ t('files.browser.clear') }}</span>
           </button>
         </div>
       </div>
 
       <!-- 文件列表表格 -->
-      <div tabindex="0" role="region" aria-label="远程服务器文件列表" class="table-wrapper flex-1 relative">
+      <div tabindex="0" role="region" :aria-label="t('files.browser.listAria')" class="table-wrapper flex-1 relative">
         <div
           v-if="store.filesLoading"
           class="absolute inset-0 bg-slate-950/60 backdrop-blur-[1px] z-10 flex items-center justify-center gap-2 text-xs text-cyan-300"
         >
           <Loader2 class="w-4 h-4 animate-spin" />
-          <span>正在同步远程目录 {{ currentCwd }} ...</span>
+          <span>{{ t('files.browser.syncing', { path: currentCwd }) }}</span>
         </div>
 
-        <table class="text-left text-xs" style="--label-2: '权限'; --label-3: '所有者'; --label-4: '大小/时间'">
+        <table class="text-left text-xs" :style="tableLabels">
           <thead class="bg-slate-950 text-slate-400 text-[11px] border-b border-slate-800">
             <tr>
               <th class="py-2.5 px-3 w-8 text-center">
@@ -1050,14 +1060,14 @@ onUnmounted(() => {
                   :indeterminate="isIndeterminate"
                   @change="toggleSelectAll"
                   class="rounded border-slate-700 text-cyan-500 focus:ring-cyan-500/20 cursor-pointer"
-                  title="全选 / 取消全选 (快捷键: Ctrl/Cmd + A)"
+                  :title="t('files.browser.selectAllTitle')"
                 />
               </th>
-              <th class="py-2.5 px-3">文件名 / 路径</th>
-              <th class="py-2.5 px-3">权限 (Octal)</th>
-              <th class="py-2.5 px-3">所有者</th>
-              <th class="py-2.5 px-3">大小 / 修改时间</th>
-              <th class="py-2.5 px-3 text-right">操作</th>
+              <th class="py-2.5 px-3">{{ t('files.browser.colName') }}</th>
+              <th class="py-2.5 px-3">{{ t('files.browser.colPermissionOct') }}</th>
+              <th class="py-2.5 px-3">{{ t('files.browser.colOwner') }}</th>
+              <th class="py-2.5 px-3">{{ t('files.browser.colSizeTime') }}</th>
+              <th class="py-2.5 px-3 text-right">{{ t('files.browser.colOps') }}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-800/70">
@@ -1071,7 +1081,7 @@ onUnmounted(() => {
               <th class="py-2 px-3 font-mono font-medium text-amber-300">
                 <div class="flex items-center gap-2">
                   <FolderOpen class="w-4 h-4 text-amber-400 shrink-0" />
-                  <span class="group-hover:underline">.. (返回上级目录)</span>
+                  <span class="group-hover:underline">{{ t('files.browser.parentRow') }}</span>
                 </div>
               </th>
               <td class="py-2 px-3 font-mono text-slate-500">drwxr-xr-x</td>
@@ -1083,9 +1093,8 @@ onUnmounted(() => {
                   @click.stop="goUpDirectory"
                   class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] cursor-pointer"
                 >
-                  上级目录
-                </button>
-              </td>
+                  {{ t('files.browser.parentButton') }}
+                </button>              </td>
             </tr>
 
             <tr
@@ -1113,7 +1122,7 @@ onUnmounted(() => {
                   @click.stop
                   @change="toggleRowSelection(file, $event)"
                   class="rounded border-slate-700 text-cyan-500 focus:ring-cyan-500/20 cursor-pointer"
-                  :title="`选择 ${file.name}`"
+                  :title="t('files.browser.selectOne', { name: file.name })"
                 />
               </td>
               <th class="py-2.5 px-3 font-mono font-medium text-slate-100">
@@ -1144,7 +1153,7 @@ onUnmounted(() => {
                         v-else
                         type="button"
                         @click.stop="openFileInEditor(file.path)"
-                        title="点击在编辑器中打开此文件"
+                        :title="t('files.browser.openInEditorTitle')"
                         class="hover:text-cyan-300 group-hover:text-cyan-300 hover:underline text-left font-medium cursor-pointer truncate text-slate-100"
                       >
                         {{ file.name }}
@@ -1152,7 +1161,7 @@ onUnmounted(() => {
                       <span
                         v-if="file.isSymlink"
                         class="text-[10px] px-1.5 py-0.2 rounded bg-purple-500/15 text-purple-300 border border-purple-500/30"
-                        :title="file.linkTarget ? `符号链接指向: ${file.linkTarget}` : '符号链接'"
+                        :title="file.linkTarget ? t('files.browser.symlinkTargetTitle', { target: file.linkTarget }) : t('files.browser.symlinkTitle')"
                       >
                         symlink {{ file.linkTarget ? `→ ${file.linkTarget}` : '' }}
                       </span>
@@ -1173,9 +1182,9 @@ onUnmounted(() => {
                 <div v-else class="flex items-center gap-1.5">
                   <!-- 正在异步测算中 -->
                   <template v-if="store.calculatingDirs.includes(file.path) || (store.dirDiskUsage.loading && store.dirSizes[file.path] === undefined)">
-                    <span class="inline-flex items-center gap-1 text-[11px] text-cyan-400/90 animate-pulse" title="正在后台非阻塞测算中...">
+                    <span class="inline-flex items-center gap-1 text-[11px] text-cyan-400/90 animate-pulse" :title="t('files.browser.measuringTitle')">
                       <Loader2 class="w-3 h-3 animate-spin text-cyan-400 shrink-0" />
-                      <span>测算中...</span>
+                      <span>{{ t('files.browser.measuring') }}</span>
                     </span>
                   </template>
                   <!-- 已获取目录大小 -->
@@ -1184,7 +1193,7 @@ onUnmounted(() => {
                       type="button"
                       @click.stop="recalculateSingleDir(file.path)"
                       class="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-300 hover:text-cyan-200 cursor-pointer hover:underline"
-                      :title="`文件夹磁盘占用: ${formatSize(store.dirSizes[file.path])} (点击重新测算)`"
+                      :title="t('files.browser.dirSizeTitle', { size: formatSize(store.dirSizes[file.path]) })"
                     >
                       <span class="inline-flex items-center gap-1">
                         <FolderOpen class="w-3 h-3 text-amber-400" />
@@ -1194,7 +1203,7 @@ onUnmounted(() => {
                     <button
                       type="button"
                       @click.stop="recalculateSingleDir(file.path)"
-                      title="重新测算此目录占用"
+                      :title="t('files.browser.remeasureTitle')"
                       class="opacity-0 group-hover:opacity-100 hover:text-cyan-300 text-slate-500 transition-opacity p-0.5 cursor-pointer"
                     >
                       <RefreshCw class="w-2.5 h-2.5" />
@@ -1202,15 +1211,15 @@ onUnmounted(() => {
                   </template>
                   <!-- 未测算状态 -->
                   <template v-else>
-                    <span class="text-slate-400">目录</span>
+                    <span class="text-slate-400">{{ t('files.browser.dirLabel') }}</span>
                     <button
                       type="button"
                       @click.stop="recalculateSingleDir(file.path)"
-                      title="异步测算此文件夹真实体积"
+                      :title="t('files.browser.measureTitle')"
                       class="opacity-0 group-hover:opacity-100 text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 transition-opacity cursor-pointer inline-flex items-center gap-0.5"
                     >
                       <Zap class="w-2.5 h-2.5" />
-                      <span>测算</span>
+                      <span>{{ t('files.browser.measure') }}</span>
                     </button>
                   </template>
                 </div>
@@ -1225,7 +1234,7 @@ onUnmounted(() => {
                     @click.stop="jumpToDir(file.path)"
                     class="px-2 py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-[11px] font-medium cursor-pointer"
                   >
-                    进入
+                    {{ t('files.browser.enter') }}
                   </button>
                   <button
                     v-else
@@ -1233,26 +1242,25 @@ onUnmounted(() => {
                     @click.stop="openFileInEditor(file.path)"
                     class="px-2 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-medium cursor-pointer"
                   >
-                    编辑
+                    {{ t('files.browser.edit') }}
                   </button>
-
                   <!-- 归档文件一键解压 -->
                   <button
                     v-if="!file.isDir && isArchiveFile(file.name)"
                     type="button"
                     @click.stop="extractArchive(file)"
-                    title="解压到当前目录"
+                    :title="t('files.browser.extractTitle')"
                     class="px-2 py-1 rounded bg-purple-500/15 hover:bg-purple-500/25 text-purple-300 border border-purple-500/30 text-[11px] cursor-pointer flex items-center gap-0.5"
                   >
                     <PackageOpen class="w-3 h-3" />
-                    <span>解压</span>
+                    <span>{{ t('files.browser.extract') }}</span>
                   </button>
 
                   <!-- 下载文件或打包下载目录 -->
                   <button
                     type="button"
                     @click.stop="downloadRemoteEntry(file)"
-                    :title="file.isDir ? '将目录打包为 .tar.gz 下载' : '下载文件到本地'"
+                    :title="file.isDir ? t('files.browser.downloadDirTitle') : t('files.browser.downloadFileTitle')"
                     class="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-cyan-300 cursor-pointer"
                   >
                     <Download class="w-3.5 h-3.5" />
@@ -1263,7 +1271,7 @@ onUnmounted(() => {
                     v-if="!file.isDir"
                     type="button"
                     @click.stop="duplicateFile(file)"
-                    title="在当前目录复制一份副本"
+                    :title="t('files.browser.duplicateTitle')"
                     class="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-emerald-300 cursor-pointer"
                   >
                     <Copy class="w-3.5 h-3.5" />
@@ -1273,7 +1281,7 @@ onUnmounted(() => {
                   <button
                     type="button"
                     @click.stop="openActionDialog('rename', file)"
-                    title="重命名或移动路径"
+                    :title="t('files.browser.renameTitle')"
                     class="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-amber-300 cursor-pointer"
                   >
                     <Edit3 class="w-3.5 h-3.5" />
@@ -1283,7 +1291,7 @@ onUnmounted(() => {
                   <button
                     type="button"
                     @click.stop="openActionDialog('delete', file)"
-                    title="删除此项目"
+                    :title="t('files.browser.deleteTitle')"
                     class="p-1.5 rounded bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 cursor-pointer"
                   >
                     <Trash2 class="w-3.5 h-3.5" />
@@ -1298,8 +1306,8 @@ onUnmounted(() => {
                   store.filesError
                     ? store.filesError
                     : searchQuery
-                      ? `未找到匹配「${searchQuery}」的文件`
-                      : '当前目录为空'
+                      ? t('files.browser.emptyNoMatch', { query: searchQuery })
+                      : t('files.browser.emptyDir')
                 }}
               </td>
             </tr>
@@ -1317,15 +1325,15 @@ onUnmounted(() => {
     >
       <div class="px-4 py-3 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
         <h2 id="file-action-dialog-title" class="text-xs font-bold text-slate-100">
-          <template v-if="dialogMode === 'touch'">新建远程文件</template>
-          <template v-else-if="dialogMode === 'mkdir'">新建远程文件夹</template>
-          <template v-else-if="dialogMode === 'rename'">重命名或移动路径</template>
-          <template v-else>确认删除远程项目</template>
+          <template v-if="dialogMode === 'touch'">{{ t('files.browser.dialog.newFile') }}</template>
+          <template v-else-if="dialogMode === 'mkdir'">{{ t('files.browser.dialog.newFolder') }}</template>
+          <template v-else-if="dialogMode === 'rename'">{{ t('files.browser.dialog.rename') }}</template>
+          <template v-else>{{ t('files.browser.dialog.delete') }}</template>
         </h2>
         <button
           type="button"
           @click="closeActionDialog"
-          aria-label="关闭弹窗"
+          :aria-label="t('files.browser.dialog.closeAria')"
           class="text-slate-400 hover:text-slate-100 cursor-pointer"
         >
           <X class="w-4 h-4" />
@@ -1334,7 +1342,7 @@ onUnmounted(() => {
 
       <form @submit.prevent="submitActionDialog" class="p-4 space-y-3 text-xs">
         <div class="text-[11px] font-mono text-slate-400">
-          当前目录: <span class="text-amber-300">{{ currentCwd }}</span>
+          {{ t('files.browser.dialog.currentDir') }} <span class="text-amber-300">{{ currentCwd }}</span>
         </div>
 
         <template v-if="dialogMode === 'touch' || dialogMode === 'mkdir' || dialogMode === 'rename'">
@@ -1342,10 +1350,10 @@ onUnmounted(() => {
             <label class="block text-slate-300 mb-1 font-medium">
               {{
                 dialogMode === 'touch'
-                  ? '新文件名称（或相对/绝对路径）'
+                  ? t('files.browser.dialog.nameNewFile')
                   : dialogMode === 'mkdir'
-                    ? '新文件夹名称（支持多级 a/b/c）'
-                    : '目标新名称或完整路径'
+                    ? t('files.browser.dialog.nameNewFolder')
+                    : t('files.browser.dialog.nameTarget')
               }}
             </label>
             <input
@@ -1353,13 +1361,13 @@ onUnmounted(() => {
               type="text"
               required
               autofocus
-              :placeholder="dialogMode === 'touch' ? '例如: app.conf 或 scripts/deploy.sh' : '例如: backups'"
+              :placeholder="dialogMode === 'touch' ? t('files.browser.dialog.namePlaceholderFile') : t('files.browser.dialog.namePlaceholderDir')"
               class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 focus:border-cyan-500 font-mono text-xs text-slate-100 focus:outline-none"
             />
           </div>
 
           <div v-if="dialogMode === 'mkdir'">
-            <label class="block text-slate-300 mb-1 font-medium">初始权限 (Octal)</label>
+            <label class="block text-slate-300 mb-1 font-medium">{{ t('files.browser.dialog.initialMode') }}</label>
             <input
               v-model="dialogDirMode"
               type="text"
@@ -1369,7 +1377,7 @@ onUnmounted(() => {
 
           <label v-if="dialogMode === 'touch'" class="flex items-center gap-2 text-slate-300 cursor-pointer">
             <input v-model="dialogOpenEditorAfterTouch" type="checkbox" class="rounded" />
-            <span>创建后立即在右侧代码编辑器中打开</span>
+            <span>{{ t('files.browser.dialog.openAfterCreate') }}</span>
           </label>
         </template>
 
@@ -1377,16 +1385,16 @@ onUnmounted(() => {
           <div class="p-3 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-200 space-y-2">
             <div class="font-semibold text-xs text-rose-100">
               <template v-if="dialogTargetFiles.length === 1">
-                确定要从远端服务器永久删除此{{ dialogTargetFiles[0].isDir ? '目录及其所有子内容' : '文件' }}吗？
+                {{ dialogTargetFiles[0].isDir ? t('files.browser.dialog.deleteOneDir') : t('files.browser.dialog.deleteOneFile') }}
               </template>
               <template v-else>
-                确定要永久删除以下选中的 {{ dialogTargetFiles.length }} 个文件 / 目录吗？此操作不可逆！
+                {{ t('files.browser.dialog.deleteMany', { n: dialogTargetFiles.length }) }}
               </template>
             </div>
             <div class="max-h-40 overflow-y-auto space-y-1 font-mono text-[11px] text-rose-300 pr-1 divide-y divide-rose-500/20">
               <div v-for="target in dialogTargetFiles" :key="target.path" class="flex items-center gap-1.5 py-0.5 truncate">
                 <span class="text-rose-400 text-xs shrink-0">✕</span>
-                <span class="font-medium shrink-0">[{{ target.isDir ? '目录' : '文件' }}]</span>
+                <span class="font-medium shrink-0">[{{ target.isDir ? t('files.browser.dialog.tagDir') : t('files.browser.dialog.tagFile') }}]</span>
                 <span :title="target.path" class="truncate">{{ target.path }}</span>
               </div>
             </div>
@@ -1395,7 +1403,7 @@ onUnmounted(() => {
 
         <label class="flex items-center gap-2 text-amber-300 cursor-pointer pt-1">
           <input v-model="dialogUseSudo" type="checkbox" class="rounded" />
-          <span>使用 <code>sudo</code> 提权执行此操作</span>
+          <span>{{ t('files.browser.dialog.sudo') }}</span>
         </label>
 
         <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-800">
@@ -1405,7 +1413,7 @@ onUnmounted(() => {
             :autofocus="dialogMode === 'delete'"
             class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
           >
-            取消
+            {{ t('files.browser.dialog.cancel') }}
           </button>
           <button
             type="submit"
@@ -1416,7 +1424,7 @@ onUnmounted(() => {
             ]"
           >
             <Loader2 v-if="isOperating" class="w-3.5 h-3.5 animate-spin" />
-            <span>{{ dialogMode === 'delete' ? '确认永久删除' : '确认执行' }}</span>
+            <span>{{ dialogMode === 'delete' ? t('files.browser.dialog.confirmDelete') : t('files.browser.dialog.confirm') }}</span>
           </button>
         </div>
       </form>

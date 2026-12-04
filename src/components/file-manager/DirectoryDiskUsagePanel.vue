@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { FileCode2, FolderOpen, PieChart, RefreshCw } from 'lucide-vue-next'
+import { FileCode2, FolderOpen, Loader2, PieChart, RefreshCw } from 'lucide-vue-next'
 import { currentHost, fetchDirectoryDiskUsage, openFileInEditor, store } from '@/stores/workbenchStore'
+import { t } from '@/i18n'
 
 const emit = defineEmits<{
   navigate: [string]
@@ -25,11 +26,11 @@ function openItem(path: string, isDir: boolean) {
 </script>
 
 <template>
-  <section class="h-full flex flex-col gap-3 p-4" aria-label="目录体积分析">
+  <section class="h-full flex flex-col gap-3 p-4" :aria-label="t('diskUsage.aria')">
     <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
       <div class="flex items-center gap-2 text-xs font-bold text-slate-100">
         <PieChart class="w-4 h-4 text-indigo-400" />
-        <span>目录体积分布 (ncdu)</span>
+        <span>{{ t('diskUsage.title') }}</span>
       </div>
       <div class="flex items-center gap-2">
         <span class="font-mono text-[11px] text-indigo-300">
@@ -38,7 +39,7 @@ function openItem(path: string, isDir: boolean) {
         <button
           type="button"
           @click="fetchDirectoryDiskUsage(currentCwd)"
-          title="重新扫描当前目录体积分布"
+          :title="t('diskUsage.rescanTitle')"
           class="p-1 rounded text-slate-400 hover:text-indigo-300 cursor-pointer"
         >
           <RefreshCw class="w-3.5 h-3.5" :class="store.dirDiskUsage.loading ? 'animate-spin text-indigo-400' : ''" />
@@ -73,13 +74,13 @@ function openItem(path: string, isDir: boolean) {
 
     <div v-else class="flex-1 min-h-0 flex flex-col items-center justify-center gap-2 text-[11px] text-slate-400 text-center">
       <Loader2 v-if="store.dirDiskUsage.loading" class="w-5 h-5 animate-spin text-indigo-400" />
-      <span>{{ store.dirDiskUsage.loading ? '正在统计目录占用...' : '当前目录暂无体积数据' }}</span>
+      <span>{{ store.dirDiskUsage.loading ? t('diskUsage.scanning') : t('diskUsage.empty') }}</span>
       <button
         type="button"
         @click="fetchDirectoryDiskUsage(currentCwd)"
         class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer"
       >
-        重新扫描
+        {{ t('diskUsage.rescan') }}
       </button>
     </div>
   </section>

@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { AlertTriangle, CheckCircle2, FolderGit2, GitBranch, Loader2, RefreshCw } from 'lucide-vue-next'
 import type { GitChangeEntry, GitChangeKind, GitStatusResponse } from '@/types'
 import GitHistoryGraph from './GitHistoryGraph.vue'
+import { t } from '@/i18n'
 
 const props = defineProps<{
   data: GitStatusResponse | null
@@ -14,18 +15,18 @@ const emit = defineEmits<{
   refresh: []
 }>()
 
-const groups: Array<{ kind: GitChangeKind; label: string; badge: string }> = [
-  { kind: 'added', label: '新增', badge: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30' },
-  { kind: 'modified', label: '修改', badge: 'bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-500/30' },
-  { kind: 'deleted', label: '删除', badge: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30' },
-  { kind: 'renamed', label: '重命名', badge: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30' },
-  { kind: 'conflict', label: '冲突', badge: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30' },
-  { kind: 'typeChanged', label: '类型变化', badge: 'bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30' },
-  { kind: 'unknown', label: '其他', badge: 'bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30' }
-]
+const groups = computed<Array<{ kind: GitChangeKind; label: string; badge: string }>>(() => [
+  { kind: 'added', label: t('git.changeKind.added'), badge: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30' },
+  { kind: 'modified', label: t('git.changeKind.modified'), badge: 'bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-500/30' },
+  { kind: 'deleted', label: t('git.changeKind.deleted'), badge: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30' },
+  { kind: 'renamed', label: t('git.changeKind.renamed'), badge: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30' },
+  { kind: 'conflict', label: t('git.changeKind.conflict'), badge: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30' },
+  { kind: 'typeChanged', label: t('git.changeKind.typeChanged'), badge: 'bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30' },
+  { kind: 'unknown', label: t('git.changeKind.unknown'), badge: 'bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30' }
+])
 
 const groupedChanges = computed(() =>
-  groups
+  groups.value
     .map((group) => ({
       ...group,
       items: (props.data?.changes || []).filter((change) => change.kind === group.kind)
@@ -38,7 +39,7 @@ const branchLabel = computed(() => {
   if (!repository) return '--'
   if (repository.branch) return repository.branch
   if (repository.detached && repository.head) return `detached HEAD @ ${repository.head.slice(0, 8)}`
-  return '尚未提交'
+  return t('git.noCommits')
 })
 
 function changePath(change: GitChangeEntry) {
@@ -50,12 +51,12 @@ function changePath(change: GitChangeEntry) {
 </script>
 
 <template>
-  <section class="h-full min-h-0 flex flex-col gap-4 p-4" aria-label="Git 状态">
+  <section class="h-full min-h-0 flex flex-col gap-4 p-4" :aria-label="t('git.aria')">
     <div class="flex items-start justify-between gap-3">
       <div class="min-w-0">
         <div class="flex items-center gap-2 text-xs font-bold text-slate-100">
           <FolderGit2 class="w-4 h-4 text-violet-400 shrink-0" />
-          <span>Git 状态</span>
+          <span>{{ t('git.title') }}</span>
         </div>
         <div class="mt-2 flex items-center gap-2 min-w-0">
           <GitBranch class="w-3.5 h-3.5 text-cyan-400 shrink-0" />
@@ -69,7 +70,7 @@ function changePath(change: GitChangeEntry) {
         type="button"
         @click="emit('refresh')"
         :disabled="loading"
-        title="刷新 Git 状态"
+        :title="t('git.refreshTitle')"
         class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 disabled:opacity-50 cursor-pointer shrink-0"
       >
         <RefreshCw class="w-3.5 h-3.5" :class="loading ? 'animate-spin text-violet-400' : ''" />
@@ -78,16 +79,16 @@ function changePath(change: GitChangeEntry) {
 
     <div v-if="loading && !data" class="py-10 flex items-center justify-center gap-2 text-xs text-slate-400">
       <Loader2 class="w-4 h-4 animate-spin text-violet-400" />
-      <span>正在检测 Git 仓库...</span>
+      <span>{{ t('git.detecting') }}</span>
     </div>
 
     <div v-else-if="error && !data?.isRepository" class="p-3 rounded-lg bg-rose-500/15 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300 space-y-2">
       <div class="flex items-center gap-2 font-semibold">
         <AlertTriangle class="w-4 h-4" />
-        <span>无法读取 Git 状态</span>
+        <span>{{ t('git.errorTitle') }}</span>
       </div>
       <p class="font-mono text-[11px] break-words">{{ error }}</p>
-      <button type="button" @click="emit('refresh')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer">重试</button>
+      <button type="button" @click="emit('refresh')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer">{{ t('git.retry') }}</button>
     </div>
 
     <template v-else-if="data?.isRepository">
@@ -96,15 +97,15 @@ function changePath(change: GitChangeEntry) {
         <p v-for="warning in data.warnings" :key="warning" class="font-mono break-words">{{ warning }}</p>
       </div>
 
-      <section class="shrink-0" aria-label="未提交变更">
+      <section class="shrink-0" :aria-label="t('git.changesAria')">
         <div class="flex items-center justify-between gap-2 mb-2">
-          <h3 class="text-[11px] font-bold text-slate-200">未提交变更</h3>
-          <span class="text-[10px] text-slate-500">{{ data.changes.length }} 项</span>
+          <h3 class="text-[11px] font-bold text-slate-200">{{ t('git.changesTitle') }}</h3>
+          <span class="text-[10px] text-slate-500">{{ t('git.itemCount', { n: data.changes.length }) }}</span>
         </div>
 
         <div v-if="data.changes.length === 0" class="flex items-center gap-2 px-3 py-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-700 dark:text-emerald-300">
           <CheckCircle2 class="w-4 h-4" />
-          <span>工作区干净</span>
+          <span>{{ t('git.clean') }}</span>
         </div>
 
         <div v-else class="space-y-3 max-h-[300px] overflow-y-auto pr-1">
@@ -125,12 +126,12 @@ function changePath(change: GitChangeEntry) {
                     <span
                       v-if="change.indexStatus && change.indexStatus !== ' '"
                       class="px-1 rounded bg-slate-800 text-cyan-300 border border-slate-700"
-                      :title="`暂存区状态: ${change.indexStatus}`"
+                      :title="t('git.indexStatusTitle', { status: change.indexStatus })"
                     >{{ change.indexStatus }}</span>
                     <span
                       v-if="change.worktreeStatus && change.worktreeStatus !== ' '"
                       class="px-1 rounded bg-slate-800 text-amber-300 border border-slate-700"
-                      :title="`工作区状态: ${change.worktreeStatus}`"
+                      :title="t('git.worktreeStatusTitle', { status: change.worktreeStatus })"
                     >{{ change.worktreeStatus }}</span>
                   </span>
                 </div>
@@ -138,7 +139,7 @@ function changePath(change: GitChangeEntry) {
             </ul>
           </div>
         </div>
-        <p v-if="data.truncated.changes" class="mt-2 text-[10px] text-amber-300">变更较多，当前仅展示前 200 项。</p>
+        <p v-if="data.truncated.changes" class="mt-2 text-[10px] text-amber-300">{{ t('git.truncatedChanges', { n: 200 }) }}</p>
       </section>
 
       <div class="border-t border-slate-800 pt-3 flex-1 min-h-0">

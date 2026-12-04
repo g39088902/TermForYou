@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { Bookmark, GitBranch, Loader2, PieChart, Shield } from 'lucide-vue-next'
 import { store } from '@/stores/workbenchStore'
+import { t } from '@/i18n'
 
 type FileManagerTab = 'git' | 'permission' | 'bookmarks' | 'diskUsage'
 
@@ -15,11 +16,11 @@ const preferredTabs = new Map<string, FileManagerTab>()
 
 const tabs = computed(() => {
   const items: Array<{ key: FileManagerTab; label: string; icon: typeof GitBranch }> = [
-    { key: 'permission', label: '权限与归属管理', icon: Shield },
-    { key: 'bookmarks', label: '高频目录书签', icon: Bookmark },
-    { key: 'diskUsage', label: '目录体积分析', icon: PieChart }
+    { key: 'permission', label: t('files.panel.permission'), icon: Shield },
+    { key: 'bookmarks', label: t('files.panel.bookmarks'), icon: Bookmark },
+    { key: 'diskUsage', label: t('files.panel.diskUsage'), icon: PieChart }
   ]
-  if (props.isRepository) items.unshift({ key: 'git', label: 'Git 状态', icon: GitBranch })
+  if (props.isRepository) items.unshift({ key: 'git', label: t('files.panel.git'), icon: GitBranch })
   return items
 })
 
@@ -60,8 +61,8 @@ function handleTabKeydown(event: KeyboardEvent, index: number) {
 </script>
 
 <template>
-  <aside class="h-full min-h-0 bg-slate-900/90 border border-slate-800 rounded-xl flex flex-col overflow-hidden" aria-label="文件管理功能面板">
-    <div role="tablist" aria-label="文件管理功能" class="flex shrink-0 items-stretch gap-1 p-2 border-b border-slate-800 bg-slate-950/50 overflow-x-auto">
+  <aside class="h-full min-h-0 bg-slate-900/90 border border-slate-800 rounded-xl flex flex-col overflow-hidden" :aria-label="t('files.panel.aria')">
+    <div role="tablist" :aria-label="t('files.panel.tabsAria')" class="flex shrink-0 items-stretch gap-1 p-2 border-b border-slate-800 bg-slate-950/50 overflow-x-auto">
       <button
         v-for="(tab, index) in tabs"
         :id="`file-manager-tab-${tab.key}`"

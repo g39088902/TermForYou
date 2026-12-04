@@ -1532,7 +1532,7 @@ export async function fetchRemoteDirectory(path?: string): Promise<boolean> {
     const res = await fetch(url)
     if (requestVersion !== fileDirectoryRequestVersion || store.activeHostId !== hostId) return false
     if (!res.ok) {
-      store.filesError = `读取目录失败 (HTTP ${res.status})`
+      store.filesError = t('files.error.listHttp', { status: res.status })
       return false
     }
     const data = await res.json()
@@ -1542,13 +1542,13 @@ export async function fetchRemoteDirectory(path?: string): Promise<boolean> {
       store.files = Array.isArray(data.files) ? data.files : []
       return true
     } else {
-      store.filesError = data.message || `无法访问路径: ${targetPath}`
+      store.filesError = data.message || t('files.error.accessPath', { path: targetPath })
       showToast(store.filesError)
       return false
     }
   } catch {
     if (requestVersion === fileDirectoryRequestVersion && store.activeHostId === hostId) {
-      store.filesError = '无法连接后端服务读取远程目录'
+      store.filesError = t('files.error.backendOffline')
     }
     return false
   } finally {
@@ -1664,7 +1664,7 @@ export async function openFileInEditor(filePath: string, reloadServiceHint = '')
         }
         return
       } else {
-        showToast(data.message || `读取文件失败: ${filePath}`)
+        showToast(data.message || t('files.toast.readFailed', { path: filePath }))
         if (data.isBinary) {
           store.editorDrawer.open = false
           return
@@ -1672,14 +1672,18 @@ export async function openFileInEditor(filePath: string, reloadServiceHint = '')
       }
     }
   } catch {
-    showToast(`拉取远程文件内容失败，显示本地缓存副本`)
+    showToast(t('files.toast.fetchFailedCached'))
   } finally {
     store.editorDrawer.loading = false
   }
 
   store.editorDrawer.content =
     existing?.content ??
-    `# 自动加载远端文件: ${filePath}\n# Host: ${currentHost.value.name} (${currentHost.value.ip})\n`
+    t('editor.stubHeader', {
+      path: filePath,
+      host: currentHost.value.name,
+      ip: currentHost.value.ip
+    })
 }
 
 // 将内置代码编辑器中的内容写回远端服务器
@@ -1689,7 +1693,7 @@ export async function saveRemoteFileContent(): Promise<boolean> {
   if (!filePath) return false
 
   if (!hostId) {
-    showToast('未连接服务器，无法保存文件')
+    showToast(t('files.toast.noHostSave'))
     return false
   }
 
@@ -1719,15 +1723,15 @@ export async function saveRemoteFileContent(): Promise<boolean> {
           existing.modifiedAt = data.file.modifiedAt
         }
       }
-      showToast(data.message || `已成功保存远端文件: ${filePath}`)
+      showToast(data.message || t('files.toast.saved', { path: filePath }))
       fetchRemoteDirectory(currentHost.value.currentCwd)
       return true
     } else {
-      showToast(data.message || `保存失败: ${filePath}`)
+      showToast(data.message || t('files.toast.saveFailed', { path: filePath }))
       return false
     }
   } catch {
-    showToast('保存失败：无法连接后端服务')
+    showToast(t('files.toast.saveBackendUnreachable'))
     return false
   } finally {
     store.editorDrawer.saving = false

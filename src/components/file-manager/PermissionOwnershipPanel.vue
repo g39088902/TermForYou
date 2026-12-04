@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { Loader2, Shield } from 'lucide-vue-next'
 import { store, showToast } from '@/stores/workbenchStore'
 import type { FileEntry } from '@/types'
+import { t } from '@/i18n'
 
 const props = defineProps<{
   selectedTarget: FileEntry | null
@@ -71,6 +72,26 @@ watch(
   }
 )
 
+const ROLE_LABEL = {
+  owner: 'permission.owner',
+  group: 'permission.group',
+  other: 'permission.other'
+} as const
+
+const ACTION_LABEL = {
+  read: 'permission.wordRead',
+  write: 'permission.wordWrite',
+  exec: 'permission.wordExec'
+} as const
+
+/** 权限复选框的无障碍标签：中文拼成「所有者读权限」，英文拼成「Owner read permission」。 */
+function permAria(role: keyof typeof ROLE_LABEL, action: keyof typeof ACTION_LABEL): string {
+  return t('permission.permAria', {
+    role: t(ROLE_LABEL[role]),
+    action: t(ACTION_LABEL[action])
+  })
+}
+
 const computedOctal = computed(() => {
   const m = chmodMatrix.value
   const o = (m.ownerR ? 4 : 0) + (m.ownerW ? 2 : 0) + (m.ownerX ? 1 : 0)
@@ -127,13 +148,13 @@ async function applyChmod() {
       target.permissions = data.permissions || computedSymbolic.value
       if (data.owner) target.owner = data.owner
       if (data.group) target.group = data.group
-      showToast(data.message || `已更新权限: ${target.path} -> ${computedOctal.value}`)
+      showToast(data.message || t('permission.toast.updated', { path: target.path, octal: computedOctal.value }))
       if (store.activeHostId === hostId) emit('applied')
     } else {
-      showToast(data.message || '修改文件权限失败')
+      showToast(data.message || t('permission.toast.failed'))
     }
   } catch {
-    showToast('修改权限失败：无法连接后端服务')
+    showToast(t('permission.toast.backendUnreachable'))
   } finally {
     isApplyingChmod.value = false
   }
@@ -141,17 +162,17 @@ async function applyChmod() {
 </script>
 
 <template>
-  <section class="h-full flex flex-col gap-3.5 p-4" aria-label="权限与归属管理">
+  <section class="h-full flex flex-col gap-3.5 p-4" :aria-label="t('permission.aria')">
     <div class="flex items-center gap-2 text-xs font-bold text-slate-100 border-b border-slate-800 pb-2.5">
       <Shield class="w-4 h-4 text-cyan-400" />
-      <span>权限与归属管理 (chmod/chown)</span>
+      <span>{{ t('permission.title') }}</span>
     </div>
 
     <template v-if="selectedTarget">
       <div class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 font-mono">
         <div class="flex items-center justify-between text-[10px] text-slate-400">
-          <span>当前选中目标：</span>
-          <span>{{ selectedTarget.isDir ? '目录' : formatSize(selectedTarget.sizeBytes) }}</span>
+          <span>{{ t('permission.target') }}</span>
+          <span>{{ selectedTarget.isDir ? t('permission.dir') : formatSize(selectedTarget.sizeBytes) }}</span>
         </div>
         <div class="text-cyan-300 truncate mt-0.5 font-semibold" :title="selectedTarget.path">
           {{ selectedTarget.name }}
@@ -172,54 +193,54 @@ async function applyChmod() {
       </div>
 
       <div class="grid grid-cols-4 gap-2 text-center items-center bg-slate-950 p-3 rounded-lg border border-slate-800">
-        <div class="text-left text-[11px] text-slate-400">角色</div>
-        <div class="font-mono text-[11px] text-slate-300">读(4)</div>
-        <div class="font-mono text-[11px] text-slate-300">写(2)</div>
-        <div class="font-mono text-[11px] text-slate-300">执行(1)</div>
+        <div class="text-left text-[11px] text-slate-400">{{ t('permission.role') }}</div>
+        <div class="font-mono text-[11px] text-slate-300">{{ t('permission.read') }}</div>
+        <div class="font-mono text-[11px] text-slate-300">{{ t('permission.write') }}</div>
+        <div class="font-mono text-[11px] text-slate-300">{{ t('permission.exec') }}</div>
 
-        <div class="text-left text-slate-200 font-medium">所有者</div>
-        <input v-model="chmodMatrix.ownerR" type="checkbox" aria-label="所有者读权限" />
-        <input v-model="chmodMatrix.ownerW" type="checkbox" aria-label="所有者写权限" />
-        <input v-model="chmodMatrix.ownerX" type="checkbox" aria-label="所有者执行权限" />
+        <div class="text-left text-slate-200 font-medium">{{ t('permission.owner') }}</div>
+        <input v-model="chmodMatrix.ownerR" type="checkbox" :aria-label="permAria('owner', 'read')" />
+        <input v-model="chmodMatrix.ownerW" type="checkbox" :aria-label="permAria('owner', 'write')" />
+        <input v-model="chmodMatrix.ownerX" type="checkbox" :aria-label="permAria('owner', 'exec')" />
 
-        <div class="text-left text-slate-200 font-medium">用户组</div>
-        <input v-model="chmodMatrix.groupR" type="checkbox" aria-label="用户组读权限" />
-        <input v-model="chmodMatrix.groupW" type="checkbox" aria-label="用户组写权限" />
-        <input v-model="chmodMatrix.groupX" type="checkbox" aria-label="用户组执行权限" />
+        <div class="text-left text-slate-200 font-medium">{{ t('permission.group') }}</div>
+        <input v-model="chmodMatrix.groupR" type="checkbox" :aria-label="permAria('group', 'read')" />
+        <input v-model="chmodMatrix.groupW" type="checkbox" :aria-label="permAria('group', 'write')" />
+        <input v-model="chmodMatrix.groupX" type="checkbox" :aria-label="permAria('group', 'exec')" />
 
-        <div class="text-left text-slate-200 font-medium">其他</div>
-        <input v-model="chmodMatrix.otherR" type="checkbox" aria-label="其他用户读权限" />
-        <input v-model="chmodMatrix.otherW" type="checkbox" aria-label="其他用户写权限" />
-        <input v-model="chmodMatrix.otherX" type="checkbox" aria-label="其他用户执行权限" />
+        <div class="text-left text-slate-200 font-medium">{{ t('permission.other') }}</div>
+        <input v-model="chmodMatrix.otherR" type="checkbox" :aria-label="permAria('other', 'read')" />
+        <input v-model="chmodMatrix.otherW" type="checkbox" :aria-label="permAria('other', 'write')" />
+        <input v-model="chmodMatrix.otherX" type="checkbox" :aria-label="permAria('other', 'exec')" />
       </div>
 
       <div class="flex items-center justify-between p-2.5 rounded-lg bg-slate-950 border border-slate-800 font-mono">
         <div>
-          <div class="text-[10px] text-slate-400">八进制值</div>
+          <div class="text-[10px] text-slate-400">{{ t('permission.octal') }}</div>
           <div class="text-sm font-bold text-amber-300">{{ computedOctal }}</div>
         </div>
         <div class="text-right">
-          <div class="text-[10px] text-slate-400">符号表示</div>
+          <div class="text-[10px] text-slate-400">{{ t('permission.symbolic') }}</div>
           <div class="text-sm font-bold text-emerald-300">{{ computedSymbolic }}</div>
         </div>
       </div>
 
       <div class="grid grid-cols-2 gap-2">
         <div>
-          <label class="block text-[10px] text-slate-400 mb-1">所有者 (Owner)</label>
+          <label class="block text-[10px] text-slate-400 mb-1">{{ t('permission.ownerLabel') }}</label>
           <input
             v-model="chownOwner"
             type="text"
-            aria-label="文件所有者"
+            :aria-label="t('permission.ownerAria')"
             class="w-full px-2 py-1 rounded bg-slate-950 border border-slate-800 font-mono text-xs text-slate-200 focus:border-cyan-500/60 focus:outline-none"
           />
         </div>
         <div>
-          <label class="block text-[10px] text-slate-400 mb-1">用户组 (Group)</label>
+          <label class="block text-[10px] text-slate-400 mb-1">{{ t('permission.groupLabel') }}</label>
           <input
             v-model="chownGroup"
             type="text"
-            aria-label="文件用户组"
+            :aria-label="t('permission.groupAria')"
             class="w-full px-2 py-1 rounded bg-slate-950 border border-slate-800 font-mono text-xs text-slate-200 focus:border-cyan-500/60 focus:outline-none"
           />
         </div>
@@ -228,11 +249,11 @@ async function applyChmod() {
       <div class="space-y-1.5 pt-1">
         <label class="flex items-center gap-2 text-slate-300 cursor-pointer">
           <input v-model="chmodMatrix.recursive" type="checkbox" class="rounded" />
-          <span>递归应用到子目录 (<code>-R</code>)</span>
+          <span>{{ t('permission.recursive') }}</span>
         </label>
         <label class="flex items-center gap-2 text-amber-300 cursor-pointer">
           <input v-model="chmodMatrix.sudo" type="checkbox" class="rounded" />
-          <span>使用 <code>sudo</code> 提权变更权限</span>
+          <span>{{ t('permission.sudo') }}</span>
         </label>
       </div>
 
@@ -247,13 +268,13 @@ async function applyChmod() {
           class="w-full py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer flex items-center justify-center gap-1.5"
         >
           <Loader2 v-if="isApplyingChmod" class="w-3.5 h-3.5 animate-spin" />
-          <span>{{ isApplyingChmod ? '正在应用权限...' : '应用权限变更到远端服务器' }}</span>
+          <span>{{ isApplyingChmod ? t('permission.applying') : t('permission.apply') }}</span>
         </button>
       </div>
     </template>
 
     <div v-else class="text-xs text-slate-400 py-10 text-center">
-      请在左侧文件列表中单击选择一个文件或目录以配置权限
+      {{ t('permission.emptyNoTarget') }}
     </div>
   </section>
 </template>
