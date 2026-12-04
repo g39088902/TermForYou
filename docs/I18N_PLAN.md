@@ -85,7 +85,7 @@ setLocale('en')                              // 唯一合法切法，同步 lang
 | :--- | :--- | :--- | :--- |
 | **P0** | 骨架：i18n 核心、locale 状态、切换器、构建校验、扫描脚本、AGENTS 规则 | ✅ 已完成 `c8fb2c2` | 426 |
 | **P1** | 外壳：SidebarNav、TopSessionBar、MiniHudBar、跳转 toast | ✅ 已完成 `241dbec` | 383 |
-| **P2** | 主机池：`HostsHubView` 53 + store 主机域 toast（连接/探测/密码/删除/自动探测） | ✅ 已完成 | 330 |
+| **P2** | 主机池：`HostsHubView` 53 + store 主机域 toast（连接/探测/密码/删除/自动探测） | ✅ 已完成 `83d5e96` | 330 |
 | **P3** | 文件管理：`FileBrowserPane` 24、`PermissionOwnershipPanel` 29、`GitStatusPanel` 13、`FileEditorDrawer` 13、`GitHistoryGraph` 6、`DirectoryBookmarksPanel` 6、`DirectoryDiskUsagePanel` 5、`FileManagerSidePanel` 2、`FileManagerView` 1 | ⬜ 待做 | 目标 ≤ 150 |
 | **P4** | 业务视图：`MetricsProcessView` 51、`FirewallSecurityView` 45、`DockerStudioView` 31、`TerminalWorkbenchView` 30、`SystemdManagerView` 21、`CommandIntelView` 20、`CronManagerView` 20、`RealXtermTerminal` 8、`DockerContainerDetails` 5 | ⬜ 待做 | 目标 0 |
 | **P5** | 后端 `code` + `params` 化；WS `auth` 首帧带 `lang` | ⬜ 待做 | — |
