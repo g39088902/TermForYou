@@ -10,7 +10,7 @@
 ### 1.1 产品形态
 - **架构模式**：采用现代轻量级前后端解耦的**免 Agent (Agentless)** 架构。
   - **前端**：Vue 3 (Composition API) + Tailwind CSS v4 + TypeScript + `@xterm/xterm`（状态管理使用全局 `reactive` 单例，未引入 Pinia）。
-  - **后端**：Python 3.10+ FastAPI + `asyncssh`（无数据库，仅内存流转临时凭据与连接会话，磁盘仅读写 `~/.ssh/config`；主机连接次数等统计存于浏览器 LocalStorage）。
+  - **后端**：Python 3.10+ FastAPI + `OpenSSH`（无数据库，仅内存流转临时凭据与连接会话，主机来源为 `~/.ssh/config`；主机连接次数等统计存于浏览器 LocalStorage）。
   - **通讯**：WebSocket (PTY 交互流) + HTTP REST (配置感知、巡检指标、临时凭据、文件与容器操作)。
 - **零 Agent 侵入**：目标 Linux 服务器无需安装任何常驻后台守护进程，通过标准 SSH 协议直连，利用远端 `python3` 脚本与批量命令解析器将 `systemctl`、`crontab`、`docker`、`ufw/iptables`、`ss/proc` 与文件系统转化为可视化界面。
 
@@ -35,7 +35,7 @@
 ### 2.1 终端命令行交互 (Terminal CLI)
 | 功能点 | 详细需求说明 | 优先级 | 落地状态 |
 | :--- | :--- | :--- | :--- |
-| **真实 PTY 仿真与 WebSocket 通信** | 基于 `@xterm/xterm` + `FitAddon`，与后端 `asyncssh` 建立双向 WebSocket 连接，支持完整 ANSI 256 色与 UTF-8（中文、Emoji、Nerd Fonts）。 | P0 | [✅ 已实现] |
+| **真实 PTY 仿真与 WebSocket 通信** | 基于 `@xterm/xterm` + `FitAddon`，与后端 `OpenSSH` 建立双向 WebSocket 连接，支持完整 ANSI 256 色与 UTF-8（中文、Emoji、Nerd Fonts）。 | P0 | [✅ 已实现] |
 | **自适应尺寸与末行防截断保护** | 监听容器与窗口 Resize，行数按真实 DOM 行高（≥ 18.5px）取整铺满可用高度，分数余量由状态栏/Copilot 栏吸收，并通过 `resize` 控制帧实时同步远端 Linux PTY。 | P0 | [✅ 已实现] |
 | **多服务器会话管理** | 顶部 `TopSessionBar` 支持多主机 Tab 无缝切换、状态常驻与新建/关闭终端会话。 | P0 | [✅ 已实现] |
 | **同窗口多终端分屏 (Split Pane)** | 支持单主机或多主机水平/垂直分屏与广播输入。 | P1 | [📋 规划中] |
@@ -52,7 +52,7 @@
 | :--- | :--- | :--- | :--- |
 | **`~/.ssh/config` 双向解析与持久化** | 自动读取本地配置，提取 Host、User、HostName、Port、IdentityFile；新增主机规范化写回文件（严格保证 `User` 在 `HostName` 之前）。 | P0 | [✅ 已实现] |
 | **认证方式智能识别推导** | 动态三态识别：`custom_key`（特定密钥）、`default_key`（默认密钥/Agent 免密）、`password`（密码认证）。未探测前展示中性标签，握手后动态更新。 | P0 | [✅ 已实现] |
-| **内存临时密码认证流** | 免密被拒时弹出输入框，提交至后端内存字典暂存并重试探测，成功后连通。页面刷新或后端重启后即刻销毁。 | P0 | [✅ 已实现] |
+| **内存临时密码认证流** | 免密被拒时弹出输入框，提交至后端内存字典暂存并重试探测，成功后连通。后端重启即清除密码。私钥口令仅用于当前握手。 | P0 | [✅ 已实现] |
 | **批量探针与周期探活** | 支持一键单台/全部主机连通性探测（RTT 延迟、系统版本、认证状态），支持全局定时探针轮询开关与间隔设置（默认 30 秒）。 | P0 | [✅ 已实现] |
 
 ### 2.4 常用命令与历史命令提炼 (Command Intelligence)
@@ -112,7 +112,7 @@
 | `/api/v1/ssh/hosts/{host_alias}` | `DELETE` | 从 `~/.ssh/config` 中移除指定主机块 | [✅ 已实现] |
 | `/api/v1/ssh/probe/{host_alias}` | `POST` | 触发单台主机连通性与认证方式探测 | [✅ 已实现] |
 | `/api/v1/ssh/probe-all` | `POST` | 批量并发探测全部主机并返回汇总状态 | [✅ 已实现] |
-| `/api/v1/ssh/credentials/{host_alias}` | `POST` | 注入临时内存登录密码，触发快速重探 | [✅ 已实现] |
+| `/api/v1/ssh/credentials/{host_alias}` | `POST` | 提交 `password` 字段及可选 `kind`（默认 `password`，私钥口令为 `passphrase`），触发重探 | [✅ 已实现] |
 | `/api/v1/ssh/inspect/{host_alias}` | `GET` | 获取单台主机全量巡检数据（进程、Docker、服务等） | [✅ 已实现] |
 | `/api/v1/ssh/metrics/{host_alias}` | `GET` | 轻量获取单台主机当前 CPU/内存等性能指标 | [✅ 已实现] |
 | `/api/v1/ssh/files/{host_alias}/list` | `GET` | 远端目录文件与文件夹列表查询 | [✅ 已实现] |
@@ -134,14 +134,15 @@
     "payload": { "cols": 120, "rows": 34, "term": "xterm-256color", "password": "..." }
   }
   ```
-  后端提取配置后打开 `conn.create_process` PTY。
+  首帧可带 `password` 或 `passphrase`。认证失败时 `auth_required.code` 指示所需凭据类型。探测接口使用 `auth_kind` 返回相同类型。
+  后端按别名建立前台 OpenSSH ControlMaster。终端通过本地 PTY 与 `ssh -tt` 连接，命令、监控与文件流使用独立的非 PTY 通道。后端退出、主机配置或凭据更新时回收主连接。SSH_ASKPASS 通过私有 Unix socket 获取凭据，环境变量只传递路径。
 - **容器 Exec**：首帧可携带 `docker_container`（容器 ID/名称）与 `sudo`（默认 `false`）。后端校验后直接在 PTY 执行 `docker exec -it -- <container> /bin/sh`；失败或退出即结束会话。容器须运行且包含 `/bin/sh`，sudo 使用 `sudo -n`，不会询问或保存提权密码。
 - **会话就绪**：PTY 成功创建后回传 `{ "action": "ready" }`，前端据此点亮连接状态。客户端先发送 `auth`，再发送尺寸同步帧；远端环境设置 `LANG=en_US.UTF-8`。
 - **尺寸同步帧**：
   ```json
   { "action": "resize", "payload": { "cols": 120, "rows": 36 } }
   ```
-  后端接收后调用 `process.change_terminal_size(cols, rows)` 驱动远端 Linux 内核刷新。
+  后端接收后通过 `TIOCSWINSZ` 和 `SIGWINCH` 驱动远端 Linux 内核刷新。
 - **输入输出数据流**：客户端发送 `action: "stdin"`，服务端回传 `action: "stdout"` / `action: "stderr"` / `action: "auth_required"`。
 
 ---
@@ -149,7 +150,7 @@
 ## 五、 研发路线图与后续规划 (Milestones & Roadmap)
 
 ### 阶段一：核心基座与终端交互闭环 [✅ 已全部交付]
-- [x] FastAPI + asyncssh 异步后端脚手架搭建。
+- [x] FastAPI + OpenSSH 异步后端脚手架搭建。
 - [x] 原生 `~/.ssh/config` 双向解析与规整持久化。
 - [x] 基于 xterm.js 的真实 WebSocket PTY 终端通信与 ANSI 渲染。
 - [x] 终端自适应尺寸解算与末行防截断数学安全边界保护。
@@ -164,6 +165,6 @@
 - [ ] 历史命令后端自动归档挖掘与模板化推荐引擎。
 
 ### 阶段三：安全加固与高级交互能力 [规划中]
-- [ ] `known_hosts` 主机指纹比对与中间人劫持防护机制。
+- [x] 通过 OpenSSH 严格校验 `known_hosts`，首次信任由用户在本机 SSH 客户端完成。
 - [ ] SFTP 大文件分块上传与断点续传队列管理。
 - [ ] 终端多分屏（水平/垂直 Split Pane）与多终端广播输入。

@@ -1,12 +1,14 @@
 import os
 import json
 import asyncio
-import logging
+import codecs
+from contextlib import asynccontextmanager
 import urllib.parse
 from typing import Optional, List
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request, Response, Query
 from fastapi.middleware.cors import CORSMiddleware
-import asyncssh
+
+from native_ssh import AuthenticationRequired
 
 from models import (
     SshHostInfo,
@@ -44,10 +46,17 @@ from ssh_config_parser import (
     add_host_to_ssh_config,
 )
 from metrics_collector import metrics_service, docker_exec_command
-from probe_service import probe_single_host, probe_all_hosts_concurrently
+from probe_service import probe_host, probe_all_hosts_concurrently
 
-app = FastAPI(title="TermForYou SSH Backend", version="1.0.0")
-logger = logging.getLogger(__name__)
+@asynccontextmanager
+async def lifespan(app):
+    try:
+        yield
+    finally:
+        await metrics_service.shutdown()
+
+
+app = FastAPI(lifespan=lifespan, title="TermForYou SSH Backend", version="1.0.0")
 
 # 允许前端开发服务跨域
 app.add_middleware(
@@ -66,6 +75,7 @@ async def list_ssh_hosts():
 @app.post("/api/v1/ssh/hosts")
 async def create_ssh_host(payload: CreateHostPayload):
     """持久化新增或修改主机配置至 ~/.ssh/config"""
+    await metrics_service.reset_host(payload.host_alias)
     add_host_to_ssh_config(
         host_alias=payload.host_alias,
         hostname=payload.hostname,
@@ -87,14 +97,7 @@ async def delete_ssh_host(host_alias: str):
     """
     deleted_from_config = delete_host_from_ssh_config(host_alias)
 
-    # 清理 metrics 缓存和已建连接
-    if host_alias in metrics_service._connections:
-        conn = metrics_service._connections.pop(host_alias, None)
-        if conn and not conn.is_closed():
-            conn.close()
-    metrics_service._last_raw.pop(host_alias, None)
-    metrics_service._last_result.pop(host_alias, None)
-    metrics_service._credentials.pop(host_alias, None)
+    await metrics_service.reset_host(host_alias)
 
     return {
         "status": "ok",
@@ -109,7 +112,7 @@ async def probe_host_endpoint(host_alias: str):
     host_info = find_host_by_alias(host_alias)
     if not host_info:
         raise HTTPException(status_code=404, detail=f"未找到主机: {host_alias}")
-    probe_res = await probe_single_host(host_info.host_alias, host_info.hostname, host_info.port)
+    probe_res = await probe_host(host_info)
     
     # 若目标开机，进一步探测全页面数据并检测密码/认证状态
     inspection_data = None
@@ -128,6 +131,7 @@ async def probe_host_endpoint(host_alias: str):
         **probe_res,
         "auth_failed": auth_failed,
         "auth_message": auth_message,
+        "auth_kind": (inspection_data or {}).get("auth_kind"),
         "auth_method": inspection_data.get("auth_method") if inspection_data else metrics_service._auth_methods.get(host_alias),
         "inspection": inspection_data
     }
@@ -151,6 +155,7 @@ async def probe_all_hosts_endpoint():
             if m and (m.get("auth_failed") or m.get("status") == "auth_failed"):
                 if alias in results:
                     results[alias]["auth_failed"] = True
+                    results[alias]["auth_kind"] = m.get("auth_kind")
                     results[alias]["auth_message"] = m.get("message", "已开机，但密码不对或未完成认证")
             if m and m.get("auth_method") and alias in results:
                 results[alias]["auth_method"] = m.get("auth_method")
@@ -168,14 +173,17 @@ async def set_host_credential_endpoint(host_alias: str, payload: SetCredentialPa
     host_info = find_host_by_alias(host_alias)
     if not host_info:
         raise HTTPException(status_code=404, detail=f"未找到主机: {host_alias}")
-    metrics_service.set_credential(host_alias, payload.password)
-
-    inspection = await metrics_service.fetch_full_inspection(host_alias)
+    if payload.kind == "passphrase":
+        inspection = await metrics_service.fetch_full_inspection(host_alias, passphrase=payload.password)
+    else:
+        await metrics_service.set_credential(host_alias, payload.password)
+        inspection = await metrics_service.fetch_full_inspection(host_alias)
     auth_failed = bool(inspection.get("auth_failed") or inspection.get("status") == "auth_failed")
     return {
         "status": "ok",
         "host_alias": host_alias,
         "auth_failed": auth_failed,
+        "auth_kind": inspection.get("auth_kind"),
         "auth_message": inspection.get("message") if auth_failed else None,
         "auth_method": inspection.get("auth_method", "password"),
         "inspection": inspection
@@ -502,7 +510,7 @@ async def get_shell_history_endpoint(host_alias: str):
 async def terminal_websocket(websocket: WebSocket, host_alias: str):
     """
     终端交互 WebSocket：
-    通过 asyncssh 直连远端主机，分配 PTY，将用户按键与终端输出双向转发。
+    通过 OpenSSH 直连远端主机，分配 PTY，将用户按键与终端输出双向转发。
     """
     await websocket.accept()
 
@@ -533,124 +541,51 @@ async def terminal_websocket(websocket: WebSocket, host_alias: str):
         await websocket.close(code=1008)
         return
 
-    # 准备 asyncssh 连接参数
-    conn_kwargs = {
-        "host": host_info.hostname,
-        "port": host_info.port,
-        "username": host_info.user,
-        "known_hosts": None, # 遵循本地 SSH 验证
-    }
-
-    if auth_data and auth_data.password:
-        conn_kwargs["password"] = auth_data.password
-        metrics_service.set_credential(host_alias, auth_data.password)
-    elif host_alias in metrics_service._credentials:
-        conn_kwargs["password"] = metrics_service._credentials[host_alias]
-
-    # 如果配置了 IdentityFile 并且文件存在
-    client_keys = []
-    for key_path in host_info.identity_files:
-        if os.path.exists(key_path):
-            client_keys.append(key_path)
-    if client_keys:
-        conn_kwargs["client_keys"] = client_keys
-
-    if auth_data and auth_data.passphrase:
-        conn_kwargs["passphrase"] = auth_data.passphrase
-
-    await websocket.send_text(json.dumps({
-        "action": "stdout",
-        "payload": f"\x1b[36m正在连接 {host_info.user}@{host_info.hostname}:{host_info.port}...\x1b[0m\r\n"
-    }))
-
     try:
-        async with asyncssh.connect(**conn_kwargs) as conn:
-            await websocket.send_text(json.dumps({
-                "action": "stdout",
-                "payload": f"\x1b[32mSSH 会话连接成功 (PTY {cols}x{rows})\x1b[0m\r\n\r\n"
-            }))
+        if auth_data.password:
+            await metrics_service.set_credential(host_alias, auth_data.password)
+        conn = await metrics_service.connection(host_alias, auth_data.passphrase)
+        command = docker_exec_command(auth_data.docker_container, auth_data.sudo) if auth_data.docker_container else None
+        async with conn.terminal(command, term, cols, rows) as (terminal, process):
+            await websocket.send_json({"action": "ready"})
 
-            # 创建 PTY 伪终端交互式会话
-            command = docker_exec_command(auth_data.docker_container, auth_data.sudo) if auth_data.docker_container else None
-            async with conn.create_process(
-                command,
-                term_type=term,
-                term_size=(cols, rows),
-                env={"LANG": "en_US.UTF-8"},
-                encoding=None # 原始字节流
-            ) as process:
-                await websocket.send_json({"action": "ready"})
+            async def pump_remote_to_ws():
+                decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+                while True:
+                    chunk = await terminal.read()
+                    text = decoder.decode(chunk, final=not chunk)
+                    if text:
+                        await websocket.send_json({"action": "stdout", "payload": text})
+                    if not chunk:
+                        return
 
-                async def pump_remote_to_ws():
-                    try:
-                        while not process.stdout.at_eof():
-                            chunk = await process.stdout.read(4096)
-                            if not chunk:
-                                break
-                            # 以 latin1 或 utf-8 errors='replace' 发送文本
-                            text = chunk.decode("utf-8", errors="replace")
-                            await websocket.send_text(json.dumps({
-                                "action": "stdout",
-                                "payload": text
-                            }))
-                    except Exception:
-                        pass
+            async def pump_ws_to_remote():
+                while True:
+                    msg = await websocket.receive_json()
+                    action = msg.get("action")
+                    if action == "stdin":
+                        await terminal.write(msg["payload"].encode())
+                    elif action == "resize":
+                        payload = msg["payload"]
+                        terminal.resize(int(payload["cols"]), int(payload["rows"]))
+                    elif action == "ping":
+                        await websocket.send_json({"action": "pong"})
 
-                async def pump_ws_to_remote():
-                    while True:
-                        try:
-                            msg_raw = await websocket.receive_text()
-                        except (WebSocketDisconnect, asyncio.CancelledError):
-                            break
-                        except Exception:
-                            break
-
-                        try:
-                            msg = json.loads(msg_raw)
-                            action = msg.get("action")
-
-                            if action == "stdin":
-                                data = msg.get("payload", "")
-                                if data:
-                                    process.stdin.write(data.encode("utf-8"))
-                            elif action == "resize":
-                                payload = msg.get("payload") or {}
-                                new_cols = int(payload.get("cols", cols) or cols)
-                                new_rows = int(payload.get("rows", rows) or rows)
-                                if new_cols > 0 and new_rows > 0:
-                                    try:
-                                        process.change_terminal_size(new_cols, new_rows)
-                                    except Exception as e:
-                                        logger.warning(f"change_terminal_size failed: {e}")
-                            elif action == "ping":
-                                await websocket.send_text(json.dumps({"action": "pong"}))
-                        except Exception as e:
-                            logger.warning(f"Error handling websocket message: {e}")
-
-                remote_task = asyncio.create_task(pump_remote_to_ws())
-                ws_task = asyncio.create_task(pump_ws_to_remote())
-
-                done, pending = await asyncio.wait(
-                    [remote_task, ws_task],
-                    return_when=asyncio.FIRST_COMPLETED
-                )
-                for task in pending:
+            tasks = [asyncio.create_task(pump_remote_to_ws()), asyncio.create_task(pump_ws_to_remote())]
+            try:
+                done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    task.result()
+            finally:
+                for task in tasks:
                     task.cancel()
-                await asyncio.gather(*pending, return_exceptions=True)
-                if remote_task in done:
-                    await process.wait_closed()
-                    await websocket.send_json({"action": "stdout", "payload": f"\r\n会话已结束 (Exit {process.exit_status})\r\n"})
-
-    except asyncssh.PermissionDenied as e:
-        await websocket.send_text(json.dumps({
-            "action": "auth_required",
-            "payload": f"认证失败：需要密码或密钥口令 ({str(e)})"
-        }))
-    except Exception as e:
-        await websocket.send_text(json.dumps({
-            "action": "stderr",
-            "payload": f"\r\n\x1b[31m[TermForYou 连接异常] {type(e).__name__}: {str(e)}\x1b[0m\r\n"
-        }))
+                await asyncio.gather(*tasks, return_exceptions=True)
+    except WebSocketDisconnect:
+        pass
+    except AuthenticationRequired as exc:
+        await websocket.send_json({"action": "auth_required", "code": exc.kind})
+    except Exception as exc:
+        await websocket.send_json({"action": "stderr", "payload": f"\r\n{type(exc).__name__}: {exc}\r\n"})
     finally:
         try:
             await websocket.close()

@@ -59,7 +59,9 @@ async function handleSavePassword() {
   }
   isSubmittingPassword.value = true
   try {
-    const success = await updateHostPassword(targetAuthHost.value.id, inputPassword.value)
+    const secret = inputPassword.value
+    inputPassword.value = ''
+    const success = await updateHostPassword(targetAuthHost.value.id, secret)
     if (success) {
       passwordModalOpen.value = false
       inputPassword.value = ''
@@ -154,7 +156,7 @@ async function handleQuickAddHost() {
   const user = newHostUser.value.trim() || 'root'
 
   try {
-    await addHostPermanently({ name, ip, port, user })
+    if (!(await addHostPermanently({ name, ip, port, user }))) return
     newHostName.value = ''
     newHostIp.value = ''
     newHostPort.value = 22
@@ -469,7 +471,7 @@ onMounted(() => {
               @click.stop="openPasswordModal(host)"
               class="shrink-0 px-2 py-0.5 text-[10px] rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 font-bold transition cursor-pointer"
             >
-              {{ t('hosts.password.trigger') }}
+              {{ host.authKind === 'passphrase' ? t('terminal.passphrase') : t('hosts.password.trigger') }}
             </button>
           </div>
 
@@ -568,7 +570,7 @@ onMounted(() => {
         <div class="flex items-center justify-between border-b border-slate-800 pb-3">
           <div class="flex items-center gap-2">
             <KeyRound class="w-5 h-5 text-amber-400" />
-            <h3 class="text-sm font-bold text-slate-100">{{ t('hosts.password.title') }}</h3>
+            <h3 class="text-sm font-bold text-slate-100">{{ targetAuthHost.authKind === 'passphrase' ? t('terminal.passphrase') : t('hosts.password.title') }}</h3>
           </div>
           <button
             @click="passwordModalOpen = false"
@@ -583,7 +585,7 @@ onMounted(() => {
             {{ t('hosts.password.target', { name: targetAuthHost.name, user: targetAuthHost.user, ip: targetAuthHost.ip, port: targetAuthHost.port }) }}
           </p>
           <p class="text-slate-400 text-[11px]">
-            {{ t('hosts.password.hint') }}
+            {{ targetAuthHost.authKind === 'passphrase' ? t('terminal.passphraseHint') : t('hosts.password.hint') }}
           </p>
         </div>
 
@@ -592,7 +594,7 @@ onMounted(() => {
             v-model="inputPassword"
             type="password"
             autofocus
-            :placeholder="t('hosts.password.placeholder')"
+            :placeholder="targetAuthHost.authKind === 'passphrase' ? t('terminal.passphrase') : t('hosts.password.placeholder')"
             class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm font-mono text-slate-100 focus:border-cyan-400 focus:outline-none"
           />
 

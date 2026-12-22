@@ -115,7 +115,7 @@ export const hosts = {
     title: 'Enter the SSH password for this server',
     trigger: 'Enter password',
     target:
-      'Server "{name}" ({user}@{ip}:{port}) is up but not connected: the password did not match and no usable key was found.',
+      'Server "{name}" ({user}@{ip}:{port}) requires SSH authentication.',
     hint: 'Enter the login password. TermForYou will verify it and sync all system data for this host:',
     placeholder: 'SSH password',
     cancel: 'Cancel',

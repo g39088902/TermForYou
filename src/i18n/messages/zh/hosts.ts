@@ -114,11 +114,11 @@ export const hosts = {
     title: '输入服务器 SSH 连接密码',
     trigger: '输入密码',
     target:
-      '服务器「{name}」({user}@{ip}:{port}) 已开机，但因密码不匹配或未配置免密私钥而未接通。',
+      '服务器「{name}」({user}@{ip}:{port}) 需要 SSH 认证。',
     hint: '请输入该主机的登录密码，TermForYou 将立即进行认证验证并同步宿主机全量系统数据：',
     placeholder: '请输入 SSH 用户密码',
     cancel: '取消',
-    submit: '验证密码并接通',
+    submit: '验证并连接',
     submitting: '正在验证连接...',
     empty: '请输入 SSH 密码',
     wrong: '密码仍不正确，请重新输入'

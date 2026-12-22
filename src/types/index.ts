@@ -15,6 +15,8 @@ export type PageId =
  */
 export type HostAuthTag = 'custom_key' | 'password' | 'default_key' | 'auto' | 'custom'
 
+export type SSHCredentialKind = 'password' | 'passphrase'
+
 export interface ServerHost {
   id: string
   name: string
@@ -61,6 +63,7 @@ export interface ServerHost {
   sshBanner?: string
   lastProbedAt?: number
   authFailed?: boolean
+  authKind?: SSHCredentialKind
   authMessage?: string
 }
 

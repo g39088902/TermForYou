@@ -6,6 +6,7 @@ import '@xterm/xterm/css/xterm.css'
 import { KeyRound, RefreshCw } from 'lucide-vue-next'
 import { resolvedColorScheme } from '@/stores/workbenchStore'
 import { t } from '@/i18n'
+import type { SSHCredentialKind } from '@/types'
 
 const props = withDefaults(
   defineProps<{
@@ -41,6 +42,7 @@ let resizeObserver: ResizeObserver | null = null
 const isConnecting = ref(false)
 const isConnected = ref(false)
 const needPassword = ref(false)
+const credentialKind = ref<SSHCredentialKind>('password')
 const passwordInput = ref('')
 const authErrorMsg = ref('')
 
@@ -148,7 +150,7 @@ function isUserAtBottom(): boolean {
   }
 }
 
-function connectTerminal(password?: string) {
+function connectTerminal(password?: string, kind: SSHCredentialKind = 'password') {
   if (!props.hostAlias) return
   if (ws) {
     ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null
@@ -186,7 +188,7 @@ function connectTerminal(password?: string) {
       JSON.stringify({
         action: 'auth',
         payload: {
-          password: password || undefined,
+          [kind]: password || undefined,
           cols,
           rows,
           term: 'xterm-256color',
@@ -221,7 +223,8 @@ function connectTerminal(password?: string) {
       } else if (msg.action === 'auth_required') {
         isConnecting.value = false
         needPassword.value = true
-        authErrorMsg.value = msg.payload || t('terminal.passwordRequired')
+        credentialKind.value = msg.code === 'passphrase' ? 'passphrase' : 'password'
+        authErrorMsg.value = credentialKind.value === 'passphrase' ? t('terminal.passphrase') : t('terminal.passwordRequired')
         term?.writeln(`\r\n\x1b[33m${authErrorMsg.value}\x1b[0m\r\n`)
       }
     } catch {
@@ -254,7 +257,7 @@ function submitPassword() {
   if (!passwordInput.value) return
   const pwd = passwordInput.value
   passwordInput.value = ''
-  connectTerminal(pwd)
+  connectTerminal(pwd, credentialKind.value)
 }
 
 /**
@@ -518,7 +521,7 @@ watch(resolvedColorScheme, (newScheme) => {
       <div class="w-full max-w-sm rounded-xl bg-slate-900 border border-slate-800 p-5 shadow-2xl space-y-4">
         <div class="flex items-center gap-2.5 text-amber-400">
           <KeyRound class="w-5 h-5 shrink-0" />
-          <h3 class="text-sm font-bold text-slate-100">{{ t('terminal.password.title') }}</h3>
+          <h3 class="text-sm font-bold text-slate-100">{{ credentialKind === 'passphrase' ? t('terminal.passphrase') : t('terminal.password.title') }}</h3>
         </div>
 
         <p class="text-xs text-slate-400 leading-relaxed">
@@ -530,7 +533,7 @@ watch(resolvedColorScheme, (newScheme) => {
             v-model="passwordInput"
             type="password"
             autofocus
-            :placeholder="t('terminal.password.placeholder')"
+            :placeholder="credentialKind === 'passphrase' ? t('terminal.passphrase') : t('terminal.password.placeholder')"
             class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-cyan-500 font-mono"
           />
 

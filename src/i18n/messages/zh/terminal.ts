@@ -18,6 +18,8 @@ export const terminal = {
   connecting: '正在建立终端会话通道...',
   disconnected: 'SSH 会话已断开。',
   backendDown: '终端服务通信异常，请确认后台服务正常运行 (http://127.0.0.1:8000)',
+  passphrase: '输入私钥口令',
+  passphraseHint: '口令仅用于本次解锁私钥，不会保存。',
   passwordRequired: '需要输入 SSH 密码以继续连接',
   reconnect: '重连',
   reconnectTitle: '重新连接终端',
@@ -25,7 +27,7 @@ export const terminal = {
   password: {
     title: '输入 SSH 会话密码',
     hintBefore: '目标主机',
-    hintAfter: '未配置免密私钥。密码仅在当前会话握手时使用，不会保存到磁盘。',
+    hintAfter: ' 需要认证。凭据不会写入磁盘。',
     placeholder: '输入 SSH 登录密码...',
     cancel: '取消',
     connect: '连接'

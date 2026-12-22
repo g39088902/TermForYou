@@ -7,7 +7,7 @@ import shlex
 import asyncio
 import ipaddress
 from typing import Optional, Dict, Any, List, Tuple
-import asyncssh
+from native_ssh import AuthenticationRequired, OpenSSH
 
 from ssh_config_parser import find_host_by_alias
 from models import (
@@ -729,8 +729,8 @@ def docker_exec_command(container: str, sudo: bool = False) -> str:
 
 class HostMetricsService:
     def __init__(self):
-        # 活跃连接缓存 host_alias -> asyncssh.SSHClientConnection
-        self._connections: Dict[str, asyncssh.SSHClientConnection] = {}
+        # 活跃连接缓存 host_alias -> OpenSSH
+        self._connections: Dict[str, OpenSSH] = {}
         # 上一次采集原始快照与计算结果 host_alias -> dict
         self._last_raw: Dict[str, Dict[str, Any]] = {}
         self._last_result: Dict[str, Dict[str, Any]] = {}
@@ -738,81 +738,69 @@ class HostMetricsService:
         self._credentials: Dict[str, str] = {}
         # 记录主机认证方式缓存 (host_alias -> "password" | "default_key" | "custom_key")
         self._auth_methods: Dict[str, str] = {}
+        self._auth_requests: Dict[str, str] = {}
+        self._connect_locks: Dict[str, asyncio.Lock] = {}
         self._locks: Dict[str, asyncio.Lock] = {}
         # Crontab 试运行结果仅保存在后端进程内存，不写入 SQLite 或远端配置。
         self._cron_runtime: Dict[str, Dict[str, Dict[str, Any]]] = {}
 
-    def set_credential(self, host_alias: str, password: Optional[str]):
-        if password is not None:
-            self._credentials[host_alias] = password
-            self._auth_methods[host_alias] = "password"
-            conn = self._connections.pop(host_alias, None)
-            if conn and not conn.is_closed():
-                try:
-                    conn.close()
-                except Exception:
-                    pass
-            self._last_raw.pop(host_alias, None)
-            self._last_result.pop(host_alias, None)
-
     def _get_lock(self, host_alias: str) -> asyncio.Lock:
-        if host_alias not in self._locks:
-            self._locks[host_alias] = asyncio.Lock()
-        return self._locks[host_alias]
+        return self._locks.setdefault(host_alias, asyncio.Lock())
 
-    async def _get_connection(self, host_alias: str) -> tuple[Optional[asyncssh.SSHClientConnection], Optional[str], Optional[str]]:
-        """
-        获取或建立 SSH 连接，返回 (conn, err_type, err_message)。
-        若认证失败，精确捕获并返回 ('auth_failed', error_message)。
-        """
-        conn = self._connections.get(host_alias)
-        if conn and not conn.is_closed():
-            return conn, None, None
+    async def reset_host(self, alias: str, password: Optional[str] = None):
+        async with self._connect_locks.setdefault(alias, asyncio.Lock()):
+            conn = self._connections.pop(alias, None)
+            self._credentials.pop(alias, None)
+            self._auth_methods.pop(alias, None)
+            self._auth_requests.pop(alias, None)
+            self._last_raw.pop(alias, None)
+            self._last_result.pop(alias, None)
+            if password:
+                self._credentials[alias] = password
+            if conn:
+                await conn.close()
 
-        host_info = find_host_by_alias(host_alias)
-        if not host_info:
-            return None, "not_found", f"未找到主机: {host_alias}"
+    async def set_credential(self, host_alias: str, password: Optional[str]):
+        if password != self._credentials.get(host_alias):
+            await self.reset_host(host_alias, password)
 
-        conn_kwargs = {
-            "host": host_info.hostname,
-            "port": host_info.port,
-            "username": host_info.user,
-            "known_hosts": None,
-            "connect_timeout": 5.0,
-        }
+    async def shutdown(self):
+        await asyncio.gather(*(self.reset_host(alias) for alias in list(self._connect_locks)))
 
-        # 密码
-        pwd = self._credentials.get(host_alias)
-        if pwd:
-            conn_kwargs["password"] = pwd
+    async def connection(self, alias: str, passphrase=None) -> OpenSSH:
+        # Separate from the metrics lock: inspection and terminal can start concurrently.
+        async with self._connect_locks.setdefault(alias, asyncio.Lock()):
+            conn = self._connections.get(alias)
+            if conn:
+                if not conn.is_closed():
+                    return conn
+                self._connections.pop(alias)
+                await conn.close()
+            host = find_host_by_alias(alias)
+            if not host:
+                raise LookupError(alias)
+            conn = OpenSSH(host.host_alias)
+            key_method = "custom_key" if host.identity_files else "default_key"
+            try:
+                await conn.connect(self._credentials.get(alias), passphrase)
+            except AuthenticationRequired as exc:
+                self._auth_requests[alias] = exc.kind
+                self._auth_methods[alias] = key_method if host.identity_files or exc.kind == "passphrase" else "password"
+                raise
+            self._auth_requests.pop(alias, None)
+            self._connections[alias] = conn
+            self._auth_methods[alias] = "password" if conn.password_used else key_method
+            return conn
 
-        # 密钥
-        client_keys = [k for k in host_info.identity_files if os.path.exists(k)]
-        if client_keys:
-            conn_kwargs["client_keys"] = client_keys
-
+    async def _get_connection(self, host_alias: str, passphrase=None):
         try:
-            new_conn = await asyncssh.connect(**conn_kwargs)
-            self._connections[host_alias] = new_conn
-            if client_keys:
-                self._auth_methods[host_alias] = "custom_key"
-            elif pwd:
-                self._auth_methods[host_alias] = "password"
-            else:
-                self._auth_methods[host_alias] = "default_key"
-            return new_conn, None, None
-        except asyncssh.PermissionDenied as e:
-            self._connections.pop(host_alias, None)
-            self._auth_methods[host_alias] = "password" if not client_keys else "custom_key"
-            return None, "auth_failed", f"身份认证被拒绝 (Permission denied): {str(e)}"
-        except Exception as e:
-            # 连接失败清理缓存
-            self._connections.pop(host_alias, None)
-            err_str = str(e).lower()
-            if "permission denied" in err_str or "authentication failed" in err_str or "password auth" in err_str:
-                self._auth_methods[host_alias] = "password" if not client_keys else "custom_key"
-                return None, "auth_failed", f"身份认证失败 (密码错误或缺少私钥): {str(e)}"
-            return None, "connection_error", str(e)
+            return await self.connection(host_alias, passphrase), None, None
+        except AuthenticationRequired as exc:
+            return None, "auth_failed", str(exc)
+        except LookupError:
+            return None, "not_found", f"未找到主机: {host_alias}"
+        except Exception as exc:
+            return None, "connection_error", str(exc) or type(exc).__name__
 
     async def fetch_metrics(self, host_alias: str) -> Dict[str, Any]:
         """获取指定主机的 CPU、内存、磁盘、流量等实时性能指标"""
@@ -831,6 +819,7 @@ class HostMetricsService:
                         "auth_failed": True,
                         "auth_method": self._auth_methods.get(host_alias, "password"),
                         "error_type": "auth_failed",
+                        "auth_kind": self._auth_requests.get(host_alias, "password"),
                         "message": err_msg or "密码不对或未完成认证 (Permission denied)",
                         "host_alias": host_alias,
                         "timestamp": now
@@ -950,8 +939,6 @@ class HostMetricsService:
                 return result
 
             except Exception as e:
-                # 若连接断开，重置缓存
-                self._connections.pop(host_alias, None)
                 return {
                     "status": "error",
                     "message": str(e),
@@ -959,12 +946,12 @@ class HostMetricsService:
                     "timestamp": now
                 }
 
-    async def fetch_full_inspection(self, host_alias: str) -> Dict[str, Any]:
+    async def fetch_full_inspection(self, host_alias: str, passphrase=None) -> Dict[str, Any]:
         """
         深度全页面数据探测：同时采集基础性能指标 + 进程/容器/服务/计划任务/防火墙规则/文件树
         """
         now = time.time()
-        conn, err_type, err_msg = await self._get_connection(host_alias)
+        conn, err_type, err_msg = await self._get_connection(host_alias, passphrase)
         if not conn:
             if err_type == "auth_failed":
                 return {
@@ -972,6 +959,7 @@ class HostMetricsService:
                     "auth_failed": True,
                     "auth_method": self._auth_methods.get(host_alias, "password"),
                     "error_type": "auth_failed",
+                    "auth_kind": self._auth_requests.get(host_alias, "password"),
                     "message": err_msg or "密码不对或身份认证被拒绝 (Permission denied)",
                     "host_alias": host_alias,
                     "timestamp": now,
@@ -1050,9 +1038,11 @@ class HostMetricsService:
             }
 
         b64_payload = base64.b64encode(json.dumps(payload, ensure_ascii=False).encode("utf-8")).decode("ascii")
-        full_cmd = ("sudo -n -- " if sudo else "") + f"python3 -c {shlex.quote(py_code)} {shlex.quote(b64_payload)}"
+        # Keep file contents out of local argv and below OS / SSH command length limits.
+        script = "import sys; sys.argv.append(sys.stdin.read())\n" + py_code
+        full_cmd = ("sudo -n -- " if sudo else "") + f"python3 -c {shlex.quote(script)}"
         try:
-            res = await conn.run(full_cmd, timeout=timeout)
+            res = await conn.run(full_cmd, input=b64_payload.encode("ascii"), timeout=timeout)
             out_str = (res.stdout or "").strip()
             if not out_str:
                 err_out = (res.stderr or "").strip()
@@ -1061,7 +1051,6 @@ class HostMetricsService:
             lines = [l for l in out_str.splitlines() if l.strip()]
             return json.loads(lines[-1])
         except Exception as e:
-            self._connections.pop(host_alias, None)
             return {
                 "status": "error",
                 "error_type": "timeout" if isinstance(e, (asyncio.TimeoutError, TimeoutError)) else "connection_error",
@@ -2053,12 +2042,11 @@ except Exception as exc:
         flags = ("-f " if force else "") + ("-v " if remove_volumes else "")
         base = f"docker rm {flags}{shlex.quote(container)}"
         try:
-            res = await conn.run(f"{base} 2>&1 || sudo -n {base} 2>&1", timeout=30)
+            res = await conn.run(base, timeout=30)
             if res.exit_status == 0:
                 return {"status": "ok", "message": f"已删除容器 {container}"}
             return {"status": "error", "message": (res.stdout or res.stderr or "删除失败").strip()}
         except Exception as e:
-            self._connections.pop(host_alias, None)
             return {"status": "error", "message": str(e)}
 
     async def get_git_status(
@@ -2154,42 +2142,6 @@ try:
             files.append(get_file_entry(fpath, fname))
         except Exception:
             pass
-except PermissionError:
-    # 尝试使用 sudo ls
-    try:
-        out = subprocess.check_output(['sudo', '-n', 'python3', '-c', f"""
-import os, json, stat, time
-try:
-    import pwd, grp
-except Exception:
-    pwd, grp = None, None
-t = {repr(target_dir)}
-sh = {repr(show_hidden)}
-res = []
-for fn in os.listdir(t):
-    if not sh and fn.startswith('.'): continue
-    fp = os.path.join(t, fn)
-    try:
-        il = os.path.islink(fp)
-        st = os.stat(fp) if (not il or os.path.exists(fp)) else os.lstat(fp)
-        id_ = stat.S_ISDIR(st.st_mode)
-        res.append({{
-            'name': fn, 'path': fp, 'isDir': id_, 'isSymlink': il,
-            'linkTarget': os.readlink(fp) if il else None,
-            'sizeBytes': st.st_size if not id_ else 4096,
-            'permissions': stat.filemode(st.st_mode),
-            'octal': '0' + oct(stat.S_IMODE(st.st_mode))[-3:].zfill(3),
-            'owner': pwd.getpwuid(st.st_uid).pw_name if pwd else str(st.st_uid),
-            'group': grp.getgrgid(st.st_gid).gr_name if grp else str(st.st_gid),
-            'modifiedAt': time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(st.st_mtime))
-        }})
-    except Exception: pass
-print(json.dumps(res))
-"""], timeout=4).decode('utf-8')
-        files = json.loads(out.strip().splitlines()[-1])
-    except Exception as e:
-        print(json.dumps({'status': 'error', 'message': f'权限不足，无法读取目录: {target_dir}', 'cwd': target_dir}))
-        sys.exit(0)
 except Exception as e:
     print(json.dumps({'status': 'error', 'message': str(e), 'cwd': target_dir}))
     sys.exit(0)
@@ -2400,7 +2352,7 @@ print(json.dumps({
         return await self._run_remote_json_script(host_alias, script, {"path": path, "sudo": sudo}, timeout=8.0)
 
     async def read_file_content(self, host_alias: str, path: str) -> Dict[str, Any]:
-        """读取远端文本文件内容，支持无权限时自动尝试 sudo -n 读取"""
+        """读取远端文本文件内容"""
         script = r'''
 import os, sys, json, base64, stat, time, subprocess
 try:
@@ -2433,13 +2385,6 @@ try:
         sys.exit(0)
     with open(target_path, 'rb') as f:
         raw_bytes = f.read(MAX_BYTES + 1)
-except PermissionError:
-    try:
-        raw_bytes = subprocess.check_output(['sudo', '-n', 'cat', target_path], timeout=5)
-        used_sudo = True
-    except Exception as e:
-        print(json.dumps({'status': 'error', 'message': f'权限不足且免密 sudo 读取失败: {target_path}'}))
-        sys.exit(0)
 except Exception as e:
     print(json.dumps({'status': 'error', 'message': str(e)}))
     sys.exit(0)
@@ -2505,7 +2450,6 @@ sudo_write = bool(req.get('sudo_write', False))
 raw_bytes = content.encode('utf-8')
 
 wrote = False
-err_detail = ''
 
 if not sudo_write:
     try:
@@ -2515,9 +2459,6 @@ if not sudo_write:
         with open(target_path, 'wb') as f:
             f.write(raw_bytes)
         wrote = True
-    except PermissionError as e:
-        sudo_write = True
-        err_detail = str(e)
     except Exception as e:
         print(json.dumps({'status': 'error', 'message': f'写入失败: {str(e)}'}))
         sys.exit(0)
@@ -2536,7 +2477,7 @@ if not wrote and sudo_write:
             raise RuntimeError(stderr_bytes.decode('utf-8', errors='replace').strip() or 'sudo tee failed')
         wrote = True
     except Exception as e:
-        print(json.dumps({'status': 'error', 'message': f'提权写入失败: {str(e)} ({err_detail})'}))
+        print(json.dumps({'status': 'error', 'message': f'提权写入失败: {str(e)}'}))
         sys.exit(0)
 
 try:
@@ -2596,12 +2537,6 @@ try:
     else:
         subprocess.run(['sudo', '-n', 'mkdir', '-p', '-m', mode_str[-3:], target_path], check=True, timeout=5)
     print(json.dumps({'status': 'ok', 'path': target_path, 'message': f'已创建目录 {target_path}'}))
-except PermissionError:
-    try:
-        subprocess.run(['sudo', '-n', 'mkdir', '-p', '-m', mode_str[-3:], target_path], check=True, timeout=5)
-        print(json.dumps({'status': 'ok', 'path': target_path, 'message': f'已通过 sudo 创建目录 {target_path}'}))
-    except Exception as e:
-        print(json.dumps({'status': 'error', 'message': f'权限不足，创建目录失败: {str(e)}'}))
 except Exception as e:
     print(json.dumps({'status': 'error', 'message': f'创建目录失败: {str(e)}'}))
 '''
@@ -2631,12 +2566,6 @@ try:
     else:
         subprocess.run(['sudo', '-n', 'mv', old_p, new_p], check=True, timeout=5)
     print(json.dumps({'status': 'ok', 'old_path': old_p, 'new_path': new_p, 'message': f'已重命名/移动至 {new_p}'}))
-except PermissionError:
-    try:
-        subprocess.run(['sudo', '-n', 'mv', old_p, new_p], check=True, timeout=5)
-        print(json.dumps({'status': 'ok', 'old_path': old_p, 'new_path': new_p, 'message': f'已通过 sudo 重命名/移动至 {new_p}'}))
-    except Exception as e:
-        print(json.dumps({'status': 'error', 'message': f'权限不足，重命名失败: {str(e)}'}))
 except Exception as e:
     print(json.dumps({'status': 'error', 'message': f'重命名失败: {str(e)}'}))
 '''
@@ -2671,12 +2600,6 @@ try:
     else:
         subprocess.run(['sudo', '-n', 'cp', '-a', src_p, dest_p], check=True, timeout=10)
     print(json.dumps({'status': 'ok', 'src_path': src_p, 'dest_path': dest_p, 'message': f'已复制至 {dest_p}'}))
-except PermissionError:
-    try:
-        subprocess.run(['sudo', '-n', 'cp', '-a', src_p, dest_p], check=True, timeout=10)
-        print(json.dumps({'status': 'ok', 'src_path': src_p, 'dest_path': dest_p, 'message': f'已通过 sudo 复制至 {dest_p}'}))
-    except Exception as e:
-        print(json.dumps({'status': 'error', 'message': f'权限不足，复制失败: {str(e)}'}))
 except Exception as e:
     print(json.dumps({'status': 'error', 'message': f'复制失败: {str(e)}'}))
 '''
@@ -2717,12 +2640,6 @@ for rp in raw_paths:
         else:
             subprocess.run(['sudo', '-n', 'rm', '-rf', tp], check=True, timeout=8)
         deleted.append(tp)
-    except PermissionError:
-        try:
-            subprocess.run(['sudo', '-n', 'rm', '-rf', tp], check=True, timeout=8)
-            deleted.append(tp)
-        except Exception as e:
-            errors.append(f'{tp}: 权限不足 ({str(e)})')
     except Exception as e:
         errors.append(f'{tp}: {str(e)}')
 
@@ -2929,16 +2846,10 @@ else:
             return {"status": "error", "message": err_msg or "无法建立 SSH 连接"}
 
         q_path = shlex.quote(remote_path)
-        cmd = f"sudo -n tee {q_path} > /dev/null" if sudo else f"cat > {q_path}"
+        cmd = f"sudo -n tee -- {q_path} > /dev/null" if sudo else f"cat > {q_path}"
         try:
             res = await conn.run(cmd, input=data, encoding=None, timeout=60.0)
-            if res.exit_status != 0 and not sudo:
-                # 自动尝试 sudo tee
-                res2 = await conn.run(f"sudo -n tee {q_path} > /dev/null", input=data, encoding=None, timeout=60.0)
-                if res2.exit_status != 0:
-                    err_txt = (res2.stderr or b"").decode("utf-8", errors="replace").strip()
-                    return {"status": "error", "message": f"上传写入失败: {err_txt}"}
-            elif res.exit_status != 0:
+            if res.exit_status != 0:
                 err_txt = (res.stderr or b"").decode("utf-8", errors="replace").strip()
                 return {"status": "error", "message": f"上传写入失败: {err_txt}"}
 
@@ -2989,15 +2900,15 @@ else:
             if is_dir:
                 parent_dir = shlex.quote(os.path.dirname(abs_path.rstrip("/")) or "/")
                 dir_name = shlex.quote(base_name)
-                cmd = f"tar -czf - -C {parent_dir} {dir_name} 2>/dev/null || sudo -n tar -czf - -C {parent_dir} {dir_name}"
+                cmd = f"tar -czf - -C {parent_dir} -- {dir_name}"
                 res = await conn.run(cmd, encoding=None, timeout=60.0)
                 if res.exit_status != 0 or not res.stdout:
                     return None, None, "打包下载目录失败"
                 return res.stdout, f"{base_name}.tar.gz", None
             else:
-                cmd = f"cat {q_path} 2>/dev/null || sudo -n cat {q_path}"
+                cmd = f"cat {q_path}"
                 res = await conn.run(cmd, encoding=None, timeout=60.0)
-                if res.exit_status != 0 and res.stdout is None:
+                if res.exit_status != 0:
                     return None, None, "读取远端文件失败"
                 return res.stdout or b"", base_name, None
         except Exception as e:
@@ -3022,10 +2933,10 @@ else:
             names = [shlex.quote(os.path.basename(p)) for p in norm_paths]
             q_parent = shlex.quote(parent_dir)
             names_str = " ".join(names)
-            cmd = f"tar -czf - -C {q_parent} {names_str} 2>/dev/null || sudo -n tar -czf - -C {q_parent} {names_str}"
+            cmd = f"tar -czf - -C {q_parent} -- {names_str}"
         else:
             q_paths = " ".join(shlex.quote(p.lstrip("/")) for p in norm_paths)
-            cmd = f"tar -czf - -C / {q_paths} 2>/dev/null || sudo -n tar -czf - -C / {q_paths}"
+            cmd = f"tar -czf - -C / -- {q_paths}"
 
         ts = time.strftime("%Y%m%d_%H%M%S")
         out_name = f"batch_{len(norm_paths)}items_{ts}.tar.gz"

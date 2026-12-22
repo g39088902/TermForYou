@@ -2,6 +2,30 @@ import asyncio
 import time
 from typing import Dict, Any, List
 from models import SshHostInfo
+from metrics_collector import metrics_service
+from native_ssh import AuthenticationRequired
+
+async def probe_host(host: SshHostInfo) -> Dict[str, Any]:
+    """A jump host may be the only route. Never gate it on direct TCP access."""
+    if not host.proxy_jump or host.proxy_jump.lower() == "none":
+        return await probe_single_host(host.host_alias, host.hostname, host.port)
+
+    online = True
+    message = ""
+    try:
+        await metrics_service.connection(host.host_alias)
+    except AuthenticationRequired:
+        # The SSH endpoint is reachable. Report the challenge with inspection data.
+        pass
+    except Exception as exc:
+        online = False
+        message = str(exc) or type(exc).__name__
+    return {
+        "host_alias": host.host_alias, "hostname": host.hostname, "port": host.port,
+        "status": "online" if online else "offline", "online": online,
+        "rtt_ms": None, "banner": None, "message": message, "timestamp": int(time.time())
+    }
+
 
 async def probe_single_host(
     host_alias: str,
@@ -76,7 +100,7 @@ async def probe_all_hosts_concurrently(hosts: List[SshHostInfo]) -> Dict[str, Di
     if not hosts:
         return {}
     tasks = [
-        probe_single_host(h.host_alias, h.hostname, h.port)
+        probe_host(h)
         for h in hosts
     ]
     results = await asyncio.gather(*tasks, return_exceptions=False)

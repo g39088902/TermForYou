@@ -12,17 +12,17 @@ class SshHostInfo(BaseModel):
     auth_hint: str = "key"  # "key" | "password" | "agent"
 
 class CreateHostPayload(BaseModel):
-    host_alias: str
-    hostname: str
-    user: str = "root"
-    port: int = 22
+    host_alias: str = Field(pattern=r"^[\p{L}\p{N}_][\p{L}\p{N}_.:-]*$")
+    hostname: str = Field(pattern=r"^[a-zA-Z0-9_:][a-zA-Z0-9_.:-]*$")
+    user: str = Field(default="root", pattern=r"^[a-zA-Z0-9_][a-zA-Z0-9_.@-]*[$]?$")
+    port: int = Field(default=22, ge=1, le=65535)
 
 class TerminalAuthPayload(BaseModel):
     password: Optional[str] = None
     passphrase: Optional[str] = None
-    cols: int = 120
-    rows: int = 34
-    term: str = "xterm-256color"
+    cols: int = Field(default=120, ge=1, le=65535)
+    rows: int = Field(default=34, ge=1, le=65535)
+    term: str = Field(default="xterm-256color", pattern=r"^[a-zA-Z0-9._+-]{1,64}$")
     docker_container: Optional[str] = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
     sudo: bool = False
 
@@ -105,6 +105,7 @@ class DockerContainerInfo(BaseModel):
 
 class SetCredentialPayload(BaseModel):
     password: str
+    kind: Literal["password", "passphrase"] = "password"
 
 class WriteFilePayload(BaseModel):
     path: str

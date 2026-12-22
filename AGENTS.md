@@ -30,11 +30,11 @@
 | :--- | :--- |
 | 前端 | Vue 3 + Vite 6 + Tailwind CSS v4 + TypeScript；状态是 `src/stores/workbenchStore.ts` 中的 `reactive` 单例（**未使用 Pinia**） |
 | 终端 | `@xterm/xterm` + `@xterm/addon-fit`（组件 `components/terminal/RealXtermTerminal.vue`） |
-| 后端 | Python 3.10+ FastAPI + `asyncssh`；**无数据库**，进程内只保留内存字典 |
+| 后端 | Python 3.10+ FastAPI + `OpenSSH`；**无数据库**，进程内只保留内存字典 |
 | 存储 | 后端无状态；连接次数与最后连接时间存浏览器 `localStorage['termforyou_host_stats']` |
 
 ```
-前端 :5173 ──HTTP /api/v1/ssh/*──▶ FastAPI :8000 ──asyncssh──▶ 远端 Linux
+前端 :5173 ──HTTP /api/v1/ssh/*──▶ FastAPI :8000 ──OpenSSH──▶ 远端 Linux
           ──WS /ws/terminal/{alias}─▶
 ```
 

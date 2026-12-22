@@ -443,11 +443,14 @@ export async function addHostPermanently(payload: {
         user
       })
     })
-    if (res.ok) {
-      showToast(t('toast.host.added', { alias }))
+    if (!res.ok) {
+      showToast(t('toast.host.addFailed'))
+      return false
     }
+    showToast(t('toast.host.added', { alias }))
   } catch {
-    // 忽略错误，前端先行
+    showToast(t('toast.offline'))
+    return false
   }
 
   // 更新前端列表
@@ -475,6 +478,7 @@ export async function addHostPermanently(payload: {
 
   // 立即探测单台开机状态
   await probeHost(alias)
+  return true
 }
 
 export interface ProbeResultItem {
@@ -489,6 +493,7 @@ export interface ProbeResultItem {
   timestamp: number
   auth_failed?: boolean
   auth_message?: string
+  auth_kind?: ServerHost['authKind']
   auth_method?: 'password' | 'default_key' | 'custom_key'
 }
 
@@ -540,6 +545,7 @@ export async function probeAllHosts(silent = false) {
         const isAuthFailed = Boolean(
           probeRes.auth_failed || (m && (m.status === 'auth_failed' || m.auth_failed))
         )
+        host.authKind = probeRes.auth_kind
         host.authFailed = isAuthFailed
         if (isAuthFailed) {
           authFailedCount++
@@ -1340,6 +1346,7 @@ export async function probeHost(hostId: string) {
         probeRes.auth_failed ||
         (probeRes.inspection && (probeRes.inspection.status === 'auth_failed' || probeRes.inspection.auth_failed))
       )
+      host.authKind = probeRes.auth_kind
       host.authFailed = isAuthFailed
       if (isAuthFailed) {
         host.authMessage = probeRes.auth_message || probeRes.inspection?.message || t('hosts.authDenied')
@@ -1407,7 +1414,7 @@ export async function updateHostPassword(hostId: string, password: string): Prom
     const res = await fetch(`http://127.0.0.1:8000/api/v1/ssh/credentials/${encodeURIComponent(hostId)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password })
+      body: JSON.stringify({ password, kind: host.authKind })
     })
     if (!res.ok) {
       showToast(t('toast.host.passwordBackend'))
@@ -1415,19 +1422,25 @@ export async function updateHostPassword(hostId: string, password: string): Prom
     }
     const data = await res.json()
     if (data.auth_failed) {
+      host.authKind = data.auth_kind
       host.authFailed = true
       host.authMessage = data.auth_message || t('hosts.password.wrong')
       showToast(t('toast.host.passwordRejected'))
       return false
     }
 
+    if (data.inspection?.status === 'error') {
+      showToast(data.inspection.message || t('toast.host.passwordBackend'))
+      return false
+    }
     // 认证通过
     host.authFailed = false
     host.authMessage = undefined
     host.powerStatus = 'online'
     host.status = 'online'
-    host.hasCustomPassword = true
-    updateHostAuthTags(host, 'password', true)
+    host.authKind = undefined
+    host.hasCustomPassword = data.auth_method === 'password'
+    updateHostAuthTags(host, data.auth_method, host.hasCustomPassword)
     showToast(t('toast.host.passwordOk', { name: host.name }))
 
     // 重新探测全量数据

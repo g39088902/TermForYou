@@ -17,6 +17,8 @@ export const terminal = {
   connecting: 'Opening the terminal session channel...',
   disconnected: 'SSH session closed.',
   backendDown: 'Terminal service unreachable. Is the backend running at http://127.0.0.1:8000 ?',
+  passphrase: 'Enter key passphrase',
+  passphraseHint: 'The passphrase unlocks your private key for this connection only.',
   passwordRequired: 'An SSH password is required to continue',
   reconnect: 'Reconnect',
   reconnectTitle: 'Reconnect the terminal',
@@ -24,7 +26,7 @@ export const terminal = {
   password: {
     title: 'Enter the SSH password',
     hintBefore: 'Host',
-    hintAfter: 'has no passwordless key configured. The password is used for this handshake only and is never written to disk.',
+    hintAfter: 'requires authentication. Credentials are never saved to disk.',
     placeholder: 'Enter the SSH password...',
     cancel: 'Cancel',
     connect: 'Connect'

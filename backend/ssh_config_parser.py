@@ -162,7 +162,7 @@ def add_host_to_ssh_config(host_alias: str, hostname: str, port: int = 22, user:
     if os.path.exists(config_path):
         delete_host_from_ssh_config(host_alias)
 
-    block = f"\nHost {host_alias}\n  HostName {hostname}\n  Port {port}\n  User {user}\n"
+    block = f"\nHost {host_alias}\n  User {user}\n  HostName {hostname}\n  Port {port}\n"
     with open(config_path, "a", encoding="utf-8") as f:
         f.write(block)
 

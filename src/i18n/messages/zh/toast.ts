@@ -9,6 +9,7 @@ export const toast = {
     deleteFailed: '删除服务器失败：后端接口响应异常 ({status})',
     deleteOffline: '无法连接后端服务，暂未能从本地配置文件中物理删除',
     deleted: '已持久彻底删除服务器「{name}」配置',
+    addFailed: '无法保存 SSH 配置，请检查别名、主机地址、用户名和端口',
     added: '已持久添加主机「{alias}」至 ~/.ssh/config',
     probingAll: '正在并发探测全部 {n} 台服务器开机状态与全页面系统数据...',
     probeAllDone: '全量探测完成：{online} 台在线（已同步全页面数据），{offline} 台离线',
@@ -21,11 +22,11 @@ export const toast = {
     probeAuthFailed: '探测提示:「{name}」已开机，但因密码不对未接通 (身份认证失败)',
     probeOk: '深度探测成功:「{name}」已开机 (响应 {ms}ms · CPU {cpu}%{os})',
     probeOffline: '探测完成:「{name}」未能连通 (目标可能关机或网络不可达)',
-    passwordChecking: '正在验证「{name}」的新连接密码...',
-    passwordBackend: '设置密码失败：后端服务异常',
-    passwordRejected: '密码验证失败：服务器拒绝了该密码',
-    passwordOk: '密码验证成功！已连通服务器「{name}」并同步全页面数据',
-    passwordSubmitFailed: '提交密码失败：无法连接后端服务'
+    passwordChecking: '正在验证「{name}」的 SSH 凭据…',
+    passwordBackend: '后端服务异常，无法认证',
+    passwordRejected: 'SSH 认证失败',
+    passwordOk: '已连接「{name}」',
+    passwordSubmitFailed: '无法连接后端服务'
   },
 
   backendError: '后端服务异常',

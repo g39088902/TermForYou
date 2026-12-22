@@ -33,7 +33,7 @@
 | 功能点 | 前端位置 | 后端端点 / 协议 | 实装说明与底层机制 |
 | :--- | :--- | :--- | :--- |
 | **原生 SSH 配置感知与读取** | `HostsHubView.vue`<br>`workbenchStore.ts` | `GET /api/v1/ssh/hosts` | 解析宿主机 `~/.ssh/config`；前端再按浏览器 `localStorage['termforyou_host_stats']` 里的累计连接次数与最近连接时间降序排列。 |
-| **新增/同别名覆盖主机配置** | `HostsHubView.vue` | `POST /api/v1/ssh/hosts` | 后端写回宿主机 `~/.ssh/config`。前端新增函数即使请求失败仍会插入本地列表并继续探测，不能把列表出现新主机视为写入成功。 |
+| **新增/同别名覆盖主机配置** | `HostsHubView.vue` | `POST /api/v1/ssh/hosts` | 后端写回宿主机 `~/.ssh/config`。写入成功后更新前端列表并探测。 |
 | **持久化物理删除主机** | `HostsHubView.vue` | `DELETE /api/v1/ssh/hosts/{host_alias}` | 从 `~/.ssh/config` 移除 Host 块（自动生成 `.bak` 备份）；前端另外清理 localStorage 连接统计与内存会话。 |
 | **单台主机连通性探测** | `HostsHubView.vue` | `POST /api/v1/ssh/probe/{host_alias}` | 真实 TCP 握手测算 RTT 延时、抓取 SSH Banner、识别开机状态，并检测密码/密钥认证合法性。 |
 | **全量主机批量并发探测** | `HostsHubView.vue` | `POST /api/v1/ssh/probe-all` | `asyncio.gather` 并发探测全部服务器连通性，并自动为在线主机并行拉取轻量性能指标。 |
@@ -45,13 +45,13 @@
 ---
 
 ### 2.2 终端交互与 PTY 会话 (`P1_WORKBENCH` 终端核心区)
-*真实终端使用 WebSocket 双向流与 asyncssh PTY。*
+*真实终端使用 WebSocket 双向流与 OpenSSH PTY。*
 
 | 功能点 | 前端位置 | 后端端点 / 协议 | 实装说明与底层机制 |
 | :--- | :--- | :--- | :--- |
 | **真实 PTY 终端通信** | `RealXtermTerminal.vue` | `WS /ws/terminal/{host_alias}` | xterm 键盘输入经 `stdin` 帧传到后端 SSH PTY，远端输出经 `stdout` 帧回显；这条链路与前端本地命令历史相互独立。 |
-| **首帧握手与动态认证** | `RealXtermTerminal.vue` | WS 首帧 `action: "auth"` | 携带 `cols`、`rows`、`term` 及内存临时密码/私钥口令，后端调用 `conn.create_process` 分配伪终端。 |
-| **终端视口动态尺寸同步** | `RealXtermTerminal.vue` | WS 帧 `action: "resize"` | 监听容器与窗口 Resize，发送实际列数/行数，后端驱动 Linux 内核 `change_terminal_size` 刷新。 |
+| **首帧握手与动态认证** | `RealXtermTerminal.vue` | WS 首帧 `action: "auth"` | 携带 `cols`、`rows`、`term` 及内存临时密码/私钥口令，后端使用 `os.openpty` 和 `ssh -tt` 分配伪终端。 |
+| **终端视口动态尺寸同步** | `RealXtermTerminal.vue` | WS 帧 `action: "resize"` | 监听容器与窗口 Resize，发送实际列数/行数，后端通过 `TIOCSWINSZ` 和 `SIGWINCH` 通知 OpenSSH。 |
 | **同主机双栏终端** | `TerminalWorkbenchView.vue` | 两个独立的 WS 会话 | 打开分屏后两个 xterm 实例均连接当前主机。P1 工作台通过 KeepAlive 保活，页面切换和主机 Tab 切换只隐藏终端；关闭主机标签或取消分屏时才销毁对应 WS 会话。未实现跨主机分屏、广播输入。 |
 
 工作台的 AI 建议执行按钮会调用真实 xterm 的 `sendCommand`，因此该入口在 WebSocket 已连接时可向远端发命令；随后调用的 `executeTerminalCommand` 仅追加本地命令历史。高危命令正则仅覆盖该按钮路径，用户在 xterm 中直接键入的命令不经过这段拦截。

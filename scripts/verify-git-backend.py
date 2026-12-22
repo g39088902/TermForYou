@@ -304,7 +304,7 @@ class GitServiceChecks(unittest.IsolatedAsyncioTestCase):
         arguments = shlex.split(connection.run.call_args.args[0])
         self.assertEqual(arguments[0], "python3")
         self.assertNotIn("sudo", arguments)
-        payload = json.loads(base64.b64decode(arguments[-1]))
+        payload = json.loads(base64.b64decode(connection.run.call_args.kwargs["input"]))
         self.assertEqual(payload["path"], path)
         self.assertEqual(payload["history_limit"], 100)
 

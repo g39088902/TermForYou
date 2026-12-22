@@ -6,7 +6,7 @@
 
 ## 核心特性 · Features
 
-- **终端优先 · Terminal-first**：`@xterm/xterm` + 后端 `asyncssh` PTY，经 WebSocket 实时直连。<br>
+- **终端优先 · Terminal-first**：`@xterm/xterm` + 后端 `OpenSSH` PTY，经 WebSocket 实时直连。<br>
   A real PTY over WebSocket — no polling, no fake console.
 - **原生 SSH 配置 · Native SSH config**：`~/.ssh/config` 是唯一主机来源，新增 / 删除主机直接写回该文件。<br>
   `~/.ssh/config` is the only host source; adding and deleting writes straight back to it.
@@ -25,7 +25,7 @@
 Vue 3 + Vite + Tailwind v4 + xterm.js   (:5173)
   ├─ HTTP REST  → FastAPI  http://127.0.0.1:8000/api/v1/ssh/*
   └─ WebSocket  → FastAPI  ws://127.0.0.1:8000/ws/terminal/{host_alias}
-                      └─ asyncssh → remote Linux (PTY / batched commands)
+                      └─ OpenSSH → remote Linux (PTY / batched commands)
 ```
 
 后端地址在前端写死为 `http://127.0.0.1:8000`，需监听该地址。<br>
@@ -34,6 +34,8 @@ The backend URL is hardcoded to `http://127.0.0.1:8000`, so bind it there.
 ## 环境要求 · Requirements
 
 - Node.js 20+ / pnpm；Python 3.10+
+- 后端运行在 macOS 或 Linux，需在启动后端的 PATH 中提供支持 ControlMaster 的 OpenSSH 客户端。用 `ssh -V` 检查版本，特殊算法需本机客户端支持。<br>
+  Run the backend on macOS or Linux with a ControlMaster-capable OpenSSH client on PATH. Check the client version with `ssh -V` and ensure it supports your host’s algorithms.
 - 远端 Linux，需有 `python3`（巡检与文件管理依赖）；`sudo` 相关功能需免密 sudo 或交互授权；Docker / ufw 仅在远端已安装时才有数据。<br>
   Remote Linux with `python3`. `sudo` features need passwordless sudo or interactive auth; Docker / ufw data only appears when installed.
 
@@ -58,6 +60,8 @@ pnpm run i18n:scan  # 扫描模板里的裸中文 / list untranslated template s
 ```text
 backend/
   main.py               FastAPI 路由 / routes + terminal WebSocket
+  native_ssh.py         OpenSSH ControlMaster、PTY 和命令通道 / SSH sessions
+  ssh_askpass.py        本机 Unix socket 凭据传递 / in-memory credential helper
   metrics_collector.py  单会话批量采集、文件与 Docker 操作 / collection + file/Docker ops
   probe_service.py      连通性与认证方式探测 / reachability and auth probing
   process_manager.py    进程列表与信号脚本 / process list and signal scripts
@@ -82,8 +86,8 @@ AGENTS.md               开发规范与架构红线 / conventions and red lines
 
 - 本工具面向**本机单用户**：后端无登录鉴权、CORS 全放开。只监听 `127.0.0.1`，不要暴露到公网。<br>
   **Single-user, localhost only.** No auth and permissive CORS — never expose it publicly.
-- SSH **未校验 `known_hosts`**（`known_hosts=None`），存在中间人风险，见 [PRD](docs/PRD.md) 待办。<br>
-  SSH does not verify `known_hosts` (`known_hosts=None`), so MITM is possible. Tracked in the [PRD](docs/PRD.md).
+- OpenSSH 强制检查主机密钥。首次连接前请在本机用 `ssh <别名>` 核对服务器指纹，确认可信后再连接。跳板机需支持无交互认证。<br>
+  Verify new host fingerprints independently before accepting them with `ssh <alias>`. Jump hosts need non-interactive authentication.
 - DeepSeek API Key 以明文存在浏览器 localStorage，只在本机使用；共用电脑时记得清除。<br>
   The DeepSeek API key is stored in plain text in browser localStorage. Clear it on shared machines.
 - 文件、Docker、进程、服务、Cron、防火墙都是真实远端写操作，删除不可逆。<br>

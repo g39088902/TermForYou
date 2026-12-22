@@ -10,6 +10,7 @@ export const toast = {
     deleteFailed: 'Could not delete the host: backend returned an unexpected response ({status})',
     deleteOffline: 'Backend unreachable — nothing was removed from the local config file',
     deleted: 'Permanently deleted the configuration for "{name}"',
+    addFailed: 'Could not save SSH config. Check the alias, host, user and port.',
     added: 'Added "{alias}" to ~/.ssh/config',
     probingAll:
       'Probing {n} server for power state and full-page data...|Probing {n} servers for power state and full-page data...',
@@ -23,11 +24,11 @@ export const toast = {
     probeAuthFailed: 'Probe result: "{name}" is up but authentication failed',
     probeOk: 'Deep probe succeeded: "{name}" is up (RTT {ms}ms · CPU {cpu}%{os})',
     probeOffline: 'Probe finished: "{name}" is unreachable (host may be off or the network is down)',
-    passwordChecking: 'Verifying the new password for "{name}"...',
-    passwordBackend: 'Could not set the password: backend error',
-    passwordRejected: 'Password rejected by the server',
-    passwordOk: 'Password verified. "{name}" is connected and all page data is synced.',
-    passwordSubmitFailed: 'Could not submit the password: backend unreachable'
+    passwordChecking: 'Verifying SSH credentials for "{name}"…',
+    passwordBackend: 'Backend error during authentication',
+    passwordRejected: 'SSH authentication failed',
+    passwordOk: 'Connected to "{name}"',
+    passwordSubmitFailed: 'Backend unreachable'
   },
 
   backendError: 'backend error',
