@@ -3,18 +3,6 @@ export const hosts = {
   title: '主机连接池',
   count: '{n} 台主机',
 
-  autoProbe: {
-    label: '自动探测 (30s)',
-    onTitle: '自动探测已开启：每 30 秒静默全量探测开机状态与全页面系统指标',
-    offTitle: '自动探测已停用：点击开启每 30 秒自动探测'
-  },
-
-  probeAll: {
-    action: '全部探测',
-    running: '正在并发探测中...',
-    title: '立即并发探测主机池中所有服务器的开机与否状态及响应延迟'
-  },
-
   add: {
     heading: '持久新增服务器至 ~/.ssh/config:',
     aliasPlaceholder: '别名 (如 HK-Edge-01)',

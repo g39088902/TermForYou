@@ -53,7 +53,7 @@
 | **`~/.ssh/config` 双向解析与持久化** | 自动读取本地配置，提取 Host、User、HostName、Port、IdentityFile；新增主机规范化写回文件（严格保证 `User` 在 `HostName` 之前）。 | P0 | [✅ 已实现] |
 | **认证方式智能识别推导** | 动态三态识别：`custom_key`（特定密钥）、`default_key`（默认密钥/Agent 免密）、`password`（密码认证）。未探测前展示中性标签，握手后动态更新。 | P0 | [✅ 已实现] |
 | **内存临时密码认证流** | 免密被拒时弹出输入框，提交至后端内存字典暂存并重试探测，成功后连通。后端重启即清除密码。私钥口令仅用于当前握手。 | P0 | [✅ 已实现] |
-| **批量探针与周期探活** | 支持一键单台/全部主机连通性探测（RTT 延迟、系统版本、认证状态），支持全局定时探针轮询开关与间隔设置（默认 30 秒）。 | P0 | [✅ 已实现] |
+| **批量探针与周期探活** | 后端启动即探测全部主机，无页面时每 120 秒一次，有页面订阅时每 30 秒一次。所有页面共享单个后端进程的内存快照，保留单台即时探测。 | P0 | [✅ 已实现] |
 
 ### 2.4 常用命令与历史命令提炼 (Command Intelligence)
 | 功能点 | 详细需求说明 | 优先级 | 落地状态 |
@@ -111,7 +111,8 @@
 | `/api/v1/ssh/hosts` | `POST` | 新增主机写入 `~/.ssh/config`（User 在 HostName 前） | [✅ 已实现] |
 | `/api/v1/ssh/hosts/{host_alias}` | `DELETE` | 从 `~/.ssh/config` 中移除指定主机块 | [✅ 已实现] |
 | `/api/v1/ssh/probe/{host_alias}` | `POST` | 触发单台主机连通性与认证方式探测 | [✅ 已实现] |
-| `/api/v1/ssh/probe-all` | `POST` | 批量并发探测全部主机并返回汇总状态 | [✅ 已实现] |
+| `/api/v1/ssh/probe-all` | `POST` | 读取最近一次批量探测缓存，首次启动等待首轮完成 | [✅ 已实现] |
+| `/ws/probes` | `WS` | 订阅时立即发送已有快照，后续每轮成功后推送，最后一个页面断开后恢复 120 秒间隔 | [✅ 已实现] |
 | `/api/v1/ssh/credentials/{host_alias}` | `POST` | 提交 `password` 字段及可选 `kind`（默认 `password`，私钥口令为 `passphrase`），触发重探 | [✅ 已实现] |
 | `/api/v1/ssh/inspect/{host_alias}` | `GET` | 获取单台主机全量巡检数据（进程、Docker、服务等） | [✅ 已实现] |
 | `/api/v1/ssh/metrics/{host_alias}` | `GET` | 轻量获取单台主机当前 CPU/内存等性能指标 | [✅ 已实现] |

@@ -420,3 +420,56 @@ export interface ShellHistoryResponse {
   shellHistorySource: string
   message?: string
 }
+
+export interface ProbeResultItem {
+  host_alias: string
+  hostname: string
+  port: number
+  status: 'online' | 'offline'
+  online: boolean
+  rtt_ms: number | null
+  banner: string | null
+  message: string
+  timestamp: number
+  auth_failed?: boolean
+  auth_message?: string
+  auth_kind?: ServerHost['authKind']
+  auth_method?: 'password' | 'default_key' | 'custom_key'
+}
+
+export interface HostMetricsResponse {
+  status: 'online' | 'error' | 'auth_failed'
+  host_alias: string
+  timestamp: number
+  cpuUsage: number
+  cpuCores: number[]
+  loadAvg: [number, number, number]
+  memUsedGb: number
+  memAppGb?: number
+  memCacheGb?: number
+  memTotalGb: number
+  swapUsedGb: number
+  swapTotalGb: number
+  diskUsedPercent: number
+  diskUsedGb?: number
+  diskTotalGb?: number
+  diskReadKbps?: number
+  diskWriteKbps?: number
+  netUpKbps: number
+  netDownKbps: number
+  uptime: string
+  os?: string
+  kernel?: string
+  firewallBackend?: 'ufw' | 'firewalld' | 'iptables'
+  firewallEnabled?: boolean
+  message?: string
+  auth_failed?: boolean
+  auth_method?: 'password' | 'default_key' | 'custom_key'
+}
+
+export interface ProbeSnapshot {
+  status: 'ok'
+  count: number
+  results: Record<string, ProbeResultItem>
+  metrics: Record<string, HostMetricsResponse>
+}

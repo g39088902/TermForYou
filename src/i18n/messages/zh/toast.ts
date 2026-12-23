@@ -11,13 +11,6 @@ export const toast = {
     deleted: '已持久彻底删除服务器「{name}」配置',
     addFailed: '无法保存 SSH 配置，请检查别名、主机地址、用户名和端口',
     added: '已持久添加主机「{alias}」至 ~/.ssh/config',
-    probingAll: '正在并发探测全部 {n} 台服务器开机状态与全页面系统数据...',
-    probeAllDone: '全量探测完成：{online} 台在线（已同步全页面数据），{offline} 台离线',
-    probeAllDoneAuth:
-      '全量探测完成：{online} 台连通正常，{authFailed} 台因密码不对未接通，{offline} 台离线',
-    probeAllFailed: '探测失败：后端服务未响应',
-    autoProbeOn: '已开启自动探测：每 30 秒自动探测全部服务器开机状态',
-    autoProbeOff: '已停用自动探测',
     probingOne: '正在深度探测主机「{name}」开机状态及全页面数据...',
     probeAuthFailed: '探测提示:「{name}」已开机，但因密码不对未接通 (身份认证失败)',
     probeOk: '深度探测成功:「{name}」已开机 (响应 {ms}ms · CPU {cpu}%{os})',

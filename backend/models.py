@@ -11,6 +11,13 @@ class SshHostInfo(BaseModel):
     proxy_jump: Optional[str] = None # 跳板机
     auth_hint: str = "key"  # "key" | "password" | "agent"
 
+class ProbeSnapshot(BaseModel):
+    status: Literal["ok"] = "ok"
+    count: int
+    results: dict[str, dict]
+    metrics: dict[str, dict]
+
+
 class CreateHostPayload(BaseModel):
     host_alias: str = Field(pattern=r"^[\p{L}\p{N}_][\p{L}\p{N}_.:-]*$")
     hostname: str = Field(pattern=r"^[a-zA-Z0-9_:][a-zA-Z0-9_.:-]*$")

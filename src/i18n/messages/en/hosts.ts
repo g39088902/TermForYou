@@ -3,19 +3,6 @@ export const hosts = {
   title: 'Host Pool',
   count: '{n} host|{n} hosts',
 
-  autoProbe: {
-    label: 'Auto probe (30s)',
-    onTitle:
-      'Auto probe is on: silently probes power state and page metrics for every host every 30s',
-    offTitle: 'Auto probe is off. Click to probe every host every 30s.'
-  },
-
-  probeAll: {
-    action: 'Probe all',
-    running: 'Probing all hosts...',
-    title: 'Immediately probe every host for power state and response latency in parallel'
-  },
-
   add: {
     heading: 'Persist a new server to ~/.ssh/config:',
     aliasPlaceholder: 'Alias (e.g. HK-Edge-01)',

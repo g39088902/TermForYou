@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref } from 'vue'
 import { t } from '@/i18n'
 import {
   store,
@@ -8,8 +8,6 @@ import {
   connectHost,
   deleteHostPermanently,
   addHostPermanently,
-  probeAllHosts,
-  toggleAutoProbe,
   updateHostPassword
 } from '@/stores/workbenchStore'
 import type { HostAuthTag, ServerHost } from '@/types'
@@ -27,7 +25,6 @@ import {
   Flame,
   Power,
   PowerOff,
-  Radio,
   Loader2,
   KeyRound,
   X
@@ -168,15 +165,6 @@ async function handleQuickAddHost() {
   }
 }
 
-// 首次进入页面时自动探测一次所有服务器开机状态
-onMounted(() => {
-  if (store.hosts.length > 0) {
-    const hasUnprobed = store.hosts.some((h) => !h.powerStatus || h.powerStatus === 'unknown')
-    if (hasUnprobed) {
-      probeAllHosts(true)
-    }
-  }
-})
 </script>
 
 <template>
@@ -190,53 +178,6 @@ onMounted(() => {
           {{ t('hosts.count', { n: store.hosts.length }) }}
         </span>
       </h1>
-
-      <!-- 探测控制与全量操作栏 -->
-      <div class="flex items-center gap-3 flex-wrap">
-        <!-- 自动探测开关选项 -->
-        <button
-          type="button"
-          @click="toggleAutoProbe()"
-          class="flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold transition cursor-pointer select-none"
-          :class="
-            store.autoProbeEnabled
-              ? 'bg-emerald-950/80 border-emerald-500/70 text-emerald-200 hover:bg-emerald-950 shadow-[0_0_12px_rgba(16,185,129,0.15)]'
-              : 'bg-slate-950 border-slate-700 text-slate-400 hover:text-slate-200 hover:border-slate-600'
-          "
-          :title="store.autoProbeEnabled ? t('hosts.autoProbe.onTitle') : t('hosts.autoProbe.offTitle')"
-        >
-          <span
-            class="w-2 h-2 rounded-full"
-            :class="store.autoProbeEnabled ? 'bg-emerald-500 dark:bg-emerald-400 animate-pulse shadow-[0_0_6px_#34d399]' : 'bg-slate-600'"
-          />
-          <span>{{ t('hosts.autoProbe.label') }}</span>
-          <span
-            class="text-[10px] px-1.5 py-0.5 rounded font-mono font-bold tracking-wider inline-flex items-center justify-center leading-none"
-            :class="
-              store.autoProbeEnabled
-                ? 'bg-emerald-500 text-white dark:bg-emerald-400 dark:text-slate-950 shadow-sm ring-1 ring-emerald-300'
-                : 'bg-slate-800 text-slate-300 border border-slate-700'
-            "
-          >
-            {{ store.autoProbeEnabled ? 'ON' : 'OFF' }}
-          </span>
-        </button>
-
-        <!-- 手动全部探测按钮 -->
-        <button
-          type="button"
-          @click="probeAllHosts(false)"
-          :disabled="store.isProbingAll"
-          class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:bg-slate-800 text-slate-100 hover:text-cyan-300 border border-slate-700 text-xs font-semibold transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
-          :title="t('hosts.probeAll.title')"
-        >
-          <Radio
-            class="w-3.5 h-3.5 text-cyan-400"
-            :class="{ 'animate-spin': store.isProbingAll }"
-          />
-          <span>{{ store.isProbingAll ? t('hosts.probeAll.running') : t('hosts.probeAll.action') }}</span>
-        </button>
-      </div>
     </div>
 
     <!-- 快速添加服务器表单 -->

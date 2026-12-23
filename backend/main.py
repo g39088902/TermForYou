@@ -2,6 +2,7 @@ import os
 import json
 import asyncio
 import codecs
+import logging
 from contextlib import asynccontextmanager
 import urllib.parse
 from typing import Optional, List
@@ -12,6 +13,7 @@ from native_ssh import AuthenticationRequired
 
 from models import (
     SshHostInfo,
+    ProbeSnapshot,
     TerminalAuthPayload,
     DockerRestartPayload,
     DockerActionPayload,
@@ -50,9 +52,13 @@ from probe_service import probe_host, probe_all_hosts_concurrently
 
 @asynccontextmanager
 async def lifespan(app):
+    app.state.probes = ProbeScheduler()
+    task = asyncio.create_task(app.state.probes.run())
     try:
         yield
     finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
         await metrics_service.shutdown()
 
 
@@ -136,8 +142,7 @@ async def probe_host_endpoint(host_alias: str):
         "inspection": inspection_data
     }
 
-@app.post("/api/v1/ssh/probe-all")
-async def probe_all_hosts_endpoint():
+async def collect_probe_snapshot() -> ProbeSnapshot:
     """并发批量探测全部服务器的开机与否状态与响应延迟，并对开机服务器并发采集系统全页面核心指标，标识密码错误状态"""
     hosts = parse_ssh_config()
     results = await probe_all_hosts_concurrently(hosts)
@@ -160,12 +165,83 @@ async def probe_all_hosts_endpoint():
             if m and m.get("auth_method") and alias in results:
                 results[alias]["auth_method"] = m.get("auth_method")
 
-    return {
-        "status": "ok",
-        "count": len(hosts),
-        "results": results,
-        "metrics": metrics_map
-    }
+    return ProbeSnapshot(count=len(hosts), results=results, metrics=metrics_map)
+
+
+class ProbeScheduler:
+    IDLE_SECONDS = 120
+    ACTIVE_SECONDS = 30
+
+    def __init__(self):
+        self.snapshot: ProbeSnapshot | None = None
+        self.subscribers: set[asyncio.Event] = set()
+        self.changed = asyncio.Event()
+        self.attempted = asyncio.Event()
+
+    async def run(self):
+        loop = asyncio.get_running_loop()
+        last_start = None
+        while True:
+            # 按上次启动时间计算截止点，页面增减不重置计时，也不并发启动新一轮。
+            self.changed.clear()
+            interval = self.ACTIVE_SECONDS if self.subscribers else self.IDLE_SECONDS
+            delay = 0 if last_start is None else last_start + interval - loop.time()
+            if delay > 0:
+                try:
+                    await asyncio.wait_for(self.changed.wait(), timeout=delay)
+                except asyncio.TimeoutError:
+                    pass
+                continue
+
+            last_start = loop.time()
+            try:
+                self.snapshot = await collect_probe_snapshot()
+            except Exception:
+                logging.getLogger(__name__).exception("Host probe failed")
+            else:
+                for event in self.subscribers:
+                    event.set()
+            self.attempted.set()
+
+    async def stream(self, ws: WebSocket):
+        updated = asyncio.Event()
+        self.subscribers.add(updated)
+        self.changed.set()
+        if self.snapshot is not None:
+            updated.set()
+        try:
+            while True:
+                await updated.wait()
+                updated.clear()
+                await ws.send_text(self.snapshot.model_dump_json())
+        finally:
+            self.subscribers.discard(updated)
+            self.changed.set()
+
+
+@app.websocket("/ws/probes")
+async def subscribe_probes(ws: WebSocket):
+    await ws.accept()
+    sender = asyncio.create_task(ws.app.state.probes.stream(ws))
+    # 即使没有新快照，也要立即感知页面关闭。
+    receiver = asyncio.create_task(ws.receive_text())
+    try:
+        await asyncio.wait([sender, receiver], return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        sender.cancel()
+        receiver.cancel()
+        await asyncio.gather(sender, receiver, return_exceptions=True)
+
+
+@app.post("/api/v1/ssh/probe-all", response_model=ProbeSnapshot)
+async def probe_all_hosts_endpoint(request: Request):
+    """兼容旧客户端，首次启动等待首轮结束，后续只读缓存。"""
+    probes = request.app.state.probes
+    await probes.attempted.wait()
+    if probes.snapshot is None:
+        raise HTTPException(status_code=503, detail={"code": "probe_unavailable"})
+    return probes.snapshot
+
 
 @app.post("/api/v1/ssh/credentials/{host_alias}")
 async def set_host_credential_endpoint(host_alias: str, payload: SetCredentialPayload):

@@ -12,14 +12,6 @@ export const toast = {
     deleted: 'Permanently deleted the configuration for "{name}"',
     addFailed: 'Could not save SSH config. Check the alias, host, user and port.',
     added: 'Added "{alias}" to ~/.ssh/config',
-    probingAll:
-      'Probing {n} server for power state and full-page data...|Probing {n} servers for power state and full-page data...',
-    probeAllDone: 'Probe complete: {online} online (all page data synced), {offline} offline',
-    probeAllDoneAuth:
-      'Probe complete: {online} reachable, {authFailed} auth failed, {offline} offline',
-    probeAllFailed: 'Probe failed: the backend did not respond',
-    autoProbeOn: 'Auto probe enabled: every host is probed every 30s',
-    autoProbeOff: 'Auto probe disabled',
     probingOne: 'Deep-probing "{name}" for power state and full-page data...',
     probeAuthFailed: 'Probe result: "{name}" is up but authentication failed',
     probeOk: 'Deep probe succeeded: "{name}" is up (RTT {ms}ms · CPU {cpu}%{os})',

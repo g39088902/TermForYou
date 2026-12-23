@@ -3,6 +3,8 @@ import { t } from '@/i18n'
 import type { MessageKey } from '@/i18n/types'
 import type {
   PageId,
+  ProbeSnapshot,
+  HostMetricsResponse,
   ServerHost,
   SavedSnippet,
   ExtractedCommandCluster,
@@ -83,12 +85,6 @@ export const store = reactive({
 
   // 服务器主机池 (初始为空，从后端 ~/.ssh/config 异步加载真实配置)
   hosts: [] as ServerHost[],
-
-  // 主机连接池开机状态与探测控制
-  autoProbeEnabled: typeof window !== 'undefined'
-    ? localStorage.getItem('termforyou_auto_probe') !== 'false'
-    : true,
-  isProbingAll: false,
 
   // 原始历史命令池（从远端 Shell 历史采集，支持 AST 骨架提炼与前缀分布统计）
   rawHistoryLines: [] as string[],
@@ -341,9 +337,11 @@ export function updateHostAuthTags(host: ServerHost, authMethod?: string, hasPas
   }
 }
 
+const sshBackendUrl = 'http://127.0.0.1:8000'
+
 export async function loadSshHostsFromBackend() {
   try {
-    const res = await fetch('http://127.0.0.1:8000/api/v1/ssh/hosts')
+    const res = await fetch(`${sshBackendUrl}/api/v1/ssh/hosts`)
     if (!res.ok) return
     const backendHosts: BackendSshHost[] = await res.json()
     if (backendHosts && backendHosts.length > 0) {
@@ -368,8 +366,6 @@ export async function loadSshHostsFromBackend() {
         }
       })
       sortHostsByStats()
-      // 首次加载成功后，自动执行一次全部服务器开机与连通性探测
-      probeAllHosts(true)
     }
   } catch {
     // 后端未启动时静默保持现有状态
@@ -481,199 +477,83 @@ export async function addHostPermanently(payload: {
   return true
 }
 
-export interface ProbeResultItem {
-  host_alias: string
-  hostname: string
-  port: number
-  status: 'online' | 'offline'
-  online: boolean
-  rtt_ms: number | null
-  banner: string | null
-  message: string
-  timestamp: number
-  auth_failed?: boolean
-  auth_message?: string
-  auth_kind?: ServerHost['authKind']
-  auth_method?: 'password' | 'default_key' | 'custom_key'
+function applyProbeSnapshot({ results, metrics: metricsMap }: ProbeSnapshot) {
+  for (const host of store.hosts) {
+    const probeRes = results[host.id]
+    // 旧快照不能覆盖刚完成的单机探测或同名新主机。
+    if (!probeRes || probeRes.hostname !== host.ip || probeRes.port !== host.port ||
+        host.powerStatus === 'checking' || probeRes.timestamp * 1000 <= (host.lastProbedAt ?? 0)) continue
+    host.powerStatus = probeRes.online ? 'online' : 'offline'
+    host.pingMs = probeRes.rtt_ms ?? undefined
+    host.sshBanner = probeRes.banner ?? undefined
+    host.probeMessage = probeRes.message
+    host.lastProbedAt = probeRes.timestamp ? probeRes.timestamp * 1000 : Date.now()
+
+    const m = metricsMap[host.id]
+    const authMethod = probeRes.auth_method || m?.auth_method
+    const isAuthFailed = Boolean(
+      probeRes.auth_failed || (m && (m.status === 'auth_failed' || m.auth_failed))
+    )
+    host.authKind = probeRes.auth_kind
+    host.authFailed = isAuthFailed
+    if (isAuthFailed) {
+      host.authMessage = probeRes.auth_message || m?.message || t('hosts.authDenied')
+      host.status = 'warning'
+      host.metricsStatus = 'error'
+    } else {
+      host.authMessage = undefined
+    }
+
+    // 动态根据探测/认证结果更新卡片标签 (将“免密/密码认证”更名为“密码认证”或“默认密钥”)
+    updateHostAuthTags(host, authMethod)
+
+    if (probeRes.online && !isAuthFailed) {
+      if (host.status === 'unconnected' || host.status === 'offline' || host.status === 'warning') {
+        host.status = 'online'
+      }
+
+      // 同步后端并发采集的真实指标数据，填充卡片所有健康项
+      if (m && m.status === 'online') {
+        applyHostMetrics(host, m)
+      }
+    } else if (!probeRes.online) {
+      host.status = 'offline'
+    }
+  }
 }
 
-// 批量并发探测所有服务器开机状态
-export async function probeAllHosts(silent = false) {
-  if (store.isProbingAll) return
-  if (store.hosts.length === 0) return
-
-  store.isProbingAll = true
-  store.hosts.forEach((h) => {
-    h.powerStatus = 'checking'
+// 页面只订阅共享快照，重连和切换页面都不发起批量探测。
+function subscribeToProbes() {
+  let socket: WebSocket | undefined
+  let retry: number | undefined
+  function connect() {
+    if (socket) return
+    const ws = new WebSocket(sshBackendUrl.replace(/^http/, 'ws') + '/ws/probes')
+    socket = ws
+    const loaded = store.hosts.length ? Promise.resolve() : loadSshHostsFromBackend()
+    ws.onmessage = async ({ data }) => {
+      await loaded
+      if (socket === ws) applyProbeSnapshot(JSON.parse(data))
+    }
+    ws.onclose = () => {
+      if (socket !== ws) return
+      socket = undefined
+      retry = window.setTimeout(connect, 3000)
+    }
+  }
+  function disconnect() {
+    window.clearTimeout(retry)
+    socket?.close()
+    socket = undefined
+  }
+  window.addEventListener('pagehide', disconnect)
+  window.addEventListener('pageshow', connect)
+  connect()
+  import.meta.hot?.dispose(() => {
+    disconnect()
+    window.removeEventListener('pagehide', disconnect)
+    window.removeEventListener('pageshow', connect)
   })
-
-  if (!silent) {
-    showToast(t('toast.host.probingAll', { n: store.hosts.length }))
-  }
-
-  try {
-    const res = await fetch('http://127.0.0.1:8000/api/v1/ssh/probe-all', {
-      method: 'POST'
-    })
-    if (!res.ok) {
-      throw new Error(`Probe failed with status ${res.status}`)
-    }
-    const data: {
-      status: string
-      count: number
-      results: Record<string, ProbeResultItem>
-      metrics?: Record<string, HostMetricsResponse>
-    } = await res.json()
-    const results = data.results || {}
-    const metricsMap = data.metrics || {}
-
-    let onlineCount = 0
-    let authFailedCount = 0
-    let offlineCount = 0
-
-    for (const host of store.hosts) {
-      const probeRes = results[host.id]
-      if (probeRes) {
-        host.powerStatus = probeRes.online ? 'online' : 'offline'
-        host.pingMs = probeRes.rtt_ms ?? undefined
-        host.sshBanner = probeRes.banner ?? undefined
-        host.probeMessage = probeRes.message
-        host.lastProbedAt = probeRes.timestamp ? probeRes.timestamp * 1000 : Date.now()
-
-        const m = metricsMap[host.id]
-        const authMethod = probeRes.auth_method || m?.auth_method
-        const isAuthFailed = Boolean(
-          probeRes.auth_failed || (m && (m.status === 'auth_failed' || m.auth_failed))
-        )
-        host.authKind = probeRes.auth_kind
-        host.authFailed = isAuthFailed
-        if (isAuthFailed) {
-          authFailedCount++
-          host.authMessage = probeRes.auth_message || m?.message || t('hosts.authDenied')
-          host.status = 'warning'
-          host.metricsStatus = 'error'
-        } else {
-          host.authMessage = undefined
-        }
-
-        // 动态根据探测/认证结果更新卡片标签 (将“免密/密码认证”更名为“密码认证”或“默认密钥”)
-        updateHostAuthTags(host, authMethod)
-
-        if (probeRes.online && !isAuthFailed) {
-          onlineCount++
-          if (host.status === 'unconnected' || host.status === 'offline' || host.status === 'warning') {
-            host.status = 'online'
-          }
-
-          // 同步后端并发采集的真实指标数据，填充卡片所有健康项
-          if (m && m.status === 'online') {
-            applyHostMetrics(host, m)
-          }
-        } else if (!probeRes.online) {
-          offlineCount++
-          host.status = 'offline'
-        }
-      } else {
-        host.powerStatus = 'unknown'
-      }
-    }
-
-    // 若当前有已激活主机，同步探测刷新其全页面数据
-    if (store.activeHostId) {
-      inspectHost(store.activeHostId)
-    }
-
-    if (!silent) {
-      if (authFailedCount > 0) {
-        showToast(
-          t('toast.host.probeAllDoneAuth', {
-            online: onlineCount,
-            authFailed: authFailedCount,
-            offline: offlineCount
-          })
-        )
-      } else {
-        showToast(t('toast.host.probeAllDone', { online: onlineCount, offline: offlineCount }))
-      }
-    }
-  } catch (err) {
-    store.hosts.forEach((h) => {
-      if (h.powerStatus === 'checking') h.powerStatus = 'unknown'
-    })
-    if (!silent) {
-      showToast(t('toast.host.probeAllFailed'))
-    }
-  } finally {
-    store.isProbingAll = false
-  }
-}
-
-// 自动探测定时轮询控制 (每 30 秒静默探测所有服务器)
-let autoProbeInterval: ReturnType<typeof setInterval> | null = null
-
-export function initAutoProbeTimer() {
-  if (autoProbeInterval) clearInterval(autoProbeInterval)
-  if (store.autoProbeEnabled) {
-    autoProbeInterval = setInterval(() => {
-      // 当处于后台标签或非主机连接池时可静默探测
-      if (typeof document !== 'undefined' && document.hidden) return
-      probeAllHosts(true)
-    }, 30000)
-  }
-}
-
-export function toggleAutoProbe(targetState?: boolean) {
-  const next = targetState !== undefined ? targetState : !store.autoProbeEnabled
-  store.autoProbeEnabled = next
-  if (typeof window !== 'undefined') {
-    localStorage.setItem('termforyou_auto_probe', next ? 'true' : 'false')
-  }
-  if (next) {
-    showToast(t('toast.host.autoProbeOn'))
-    initAutoProbeTimer()
-    probeAllHosts(false)
-  } else {
-    if (autoProbeInterval) {
-      clearInterval(autoProbeInterval)
-      autoProbeInterval = null
-    }
-    showToast(t('toast.host.autoProbeOff'))
-  }
-}
-
-// 启动初始自动探测定时器
-if (typeof window !== 'undefined') {
-  initAutoProbeTimer()
-}
-
-export interface HostMetricsResponse {
-  status: 'online' | 'error' | 'auth_failed'
-  host_alias: string
-  timestamp: number
-  cpuUsage: number
-  cpuCores: number[]
-  loadAvg: [number, number, number]
-  memUsedGb: number
-  memAppGb?: number
-  memCacheGb?: number
-  memTotalGb: number
-  swapUsedGb: number
-  swapTotalGb: number
-  diskUsedPercent: number
-  diskUsedGb?: number
-  diskTotalGb?: number
-  diskReadKbps?: number
-  diskWriteKbps?: number
-  netUpKbps: number
-  netDownKbps: number
-  uptime: string
-  os?: string
-  kernel?: string
-  firewallBackend?: 'ufw' | 'firewalld' | 'iptables'
-  firewallEnabled?: boolean
-  message?: string
-  auth_failed?: boolean
-  auth_method?: 'password' | 'default_key' | 'custom_key'
 }
 
 function applyHostMetrics(host: ServerHost, m: HostMetricsResponse) {
@@ -1550,7 +1430,7 @@ watch(
 
 // 自动在客户端初始化时加载本地 ~/.ssh/config
 if (typeof window !== 'undefined') {
-  loadSshHostsFromBackend()
+  subscribeToProbes()
 }
 
 let fileDirectoryRequestVersion = 0
