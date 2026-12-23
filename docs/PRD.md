@@ -123,7 +123,7 @@
 | `/api/v1/ssh/docker/{host_alias}/containers/{container}` | `DELETE` | 删除指定 Docker 容器（带名称正则校验） | [✅ 已实现] |
 | `/api/v1/ssh/docker/{host_alias}/containers/{container}/action` | `POST` | 启动/停止指定容器，JSON `{action: "start" 或 "stop", sudo: false}`；参数白名单校验，经 SSH 执行真实命令，无自动提权回退 | [✅ 已实现] |
 | `/api/v1/ssh/docker/{host_alias}/containers/{container}/restart` | `POST` | 重启指定容器，JSON `{sudo: false}`；名称/ID 校验，无自动提权回退，返回真实命令结果 | [✅ 已实现] |
-| `/api/v1/ssh/docker/{host_alias}/check-updates` | `POST` | 检查单个或全部容器的镜像是否有远程新版本（仅比对镜像摘要，不拉取镜像），JSON `{container?: string, sudo: false}` | [✅ 已实现] |
+| `/api/v1/ssh/docker/{host_alias}/check-updates` | `POST` | 主终端每次 SSH 连接成功后后台检查一次全部容器（含已停止），仅发现更新时提示当前主机，结果显示在 Docker 页。可手动复查单个或全部容器（仅比对镜像摘要，不拉取镜像），JSON `{container?: string, sudo: false}` | [✅ 已实现] |
 | `/api/v1/ssh/docker/{host_alias}/containers/{container}/update` | `POST` | 拉取最新镜像并沿用原容器网络、端口、数据卷、环境变量与重启策略重建容器（启动失败自动回滚），JSON `{sudo: false}` | [✅ 已实现] |
 
 ### 4.2 WebSocket 协议规范 (`/ws/terminal/{host_alias}`)

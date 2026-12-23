@@ -21,6 +21,7 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
+  (e: 'ready'): void
   /** 终端吸附到整行后剩余的非整行高度（px），由父级的上下可伸缩组件承担 */
   (e: 'slack', value: { top: number; bottom: number }): void
 }>()
@@ -206,6 +207,7 @@ function connectTerminal(password?: string, kind: SSHCredentialKind = 'password'
       if (msg.action === 'ready') {
         isConnecting.value = false
         isConnected.value = true
+        emit('ready')
         term?.focus()
       } else if (msg.action === 'stdout' || msg.action === 'stderr') {
         const payload = sanitizeAnsiStreamForTheme(msg.payload)

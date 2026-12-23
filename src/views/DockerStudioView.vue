@@ -2,7 +2,7 @@
 import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import RealXtermTerminal from '@/components/terminal/RealXtermTerminal.vue'
 import DockerContainerDetails from '@/components/docker/DockerContainerDetails.vue'
-import type { DockerContainerItem, DockerExecTarget } from '@/types'
+import type { DockerContainerItem, DockerContainerUpdateInfo, DockerExecTarget } from '@/types'
 import type { MessageKey } from '@/i18n/types'
 import { t } from '@/i18n'
 import {
@@ -79,7 +79,10 @@ function isContainerBusy(containerId: string) {
   return !!containerAction(containerId)
 }
 
-function updateInfo(containerId: string) {
+const checkingAllUpdates = computed(() => store.dockerCheckingHosts.has(store.activeHostId))
+
+function updateInfo(containerId: string): DockerContainerUpdateInfo | undefined {
+  if (checkingAllUpdates.value) return { status: 'checking' }
   return store.dockerUpdateStatus[`${store.activeHostId}/${containerId}`]
 }
 
@@ -199,12 +202,12 @@ const tableLabels = computed(() => ({
           </label>
           <button
             type="button"
-            :disabled="store.dockerCheckingAllUpdates || store.dockerContainersLoading || store.dockerContainers.length === 0"
+            :disabled="checkingAllUpdates || store.dockerContainersLoading || store.dockerContainers.length === 0"
             @click="checkDockerUpdates(dockerSudo)"
             class="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
-            <RefreshCw :class="['w-3.5 h-3.5', store.dockerCheckingAllUpdates ? 'animate-spin' : '']" />
-            <span>{{ store.dockerCheckingAllUpdates ? t('docker.checkingUpdates') : t('docker.checkUpdates') }}</span>
+            <RefreshCw :class="['w-3.5 h-3.5', checkingAllUpdates ? 'animate-spin' : '']" />
+            <span>{{ checkingAllUpdates ? t('docker.checkingUpdates') : t('docker.checkUpdates') }}</span>
           </button>
           <button type="button" :disabled="store.dockerContainersLoading" @click="inspectHost(store.activeHostId)" class="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-50 cursor-pointer">{{ t('docker.refresh') }}</button>
         </div>
@@ -218,7 +221,13 @@ const tableLabels = computed(() => ({
       <p v-else-if="store.dockerContainers.length === 0" role="status" class="p-4 text-xs text-slate-400">{{ t('docker.empty') }}</p>
       <div tabindex="0" role="region" aria-labelledby="docker-table-heading" class="table-wrapper">
         <table class="table-fixed text-left text-xs" :style="tableLabels">
-          <colgroup><col class="w-[22%]" /><col class="w-[18%]" /><col class="w-[21%]" /><col class="w-[21%]" /><col class="w-[18%]" /></colgroup>
+          <colgroup>
+            <col class="w-[26%]" />
+            <col class="w-[min(16cqi,225px)]" />
+            <col class="w-[min(16cqi,200px)]" />
+            <col />
+            <col class="w-[min(21cqi,248px)]" />
+          </colgroup>
           <thead class="bg-slate-950 text-slate-400 text-[11px] border-b border-slate-800">
             <tr>
               <th class="py-2.5 px-3">{{ t('docker.table.name') }}</th>
@@ -326,7 +335,7 @@ const tableLabels = computed(() => ({
 
               <!-- 端口映射 -->
               <td class="py-3 px-3 align-top border-b border-slate-800">
-                <span :class="['inline-block mb-2 px-1.5 py-0.5 rounded font-mono', c.networkMode === 'host' ? 'bg-sky-500/15 text-sky-300' : 'bg-slate-800 text-slate-300']">{{ c.networkMode || t('docker.networkUnread') }}</span>
+                <span :class="['inline-block max-w-full break-all mb-2 px-1.5 py-0.5 rounded font-mono', c.networkMode === 'host' ? 'bg-sky-500/15 text-sky-300' : 'bg-slate-800 text-slate-300']">{{ c.networkMode || t('docker.networkUnread') }}</span>
                 <p v-if="c.networkMode === 'host'" class="text-slate-400 text-[11px]">{{ t('docker.networkHostShared') }}</p>
                 <p v-else-if="!c.ports.length" class="text-slate-400 text-[11px]">{{ c.detailsAvailable ? t('docker.noPublishedPorts') : t('docker.noPortInfo') }}</p>
                 <div class="flex flex-wrap gap-1.5">
@@ -363,11 +372,12 @@ const tableLabels = computed(() => ({
                         openPath: v.hostPath
                       })
                     "
-                    class="flex items-center gap-1.5 w-full min-w-0 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 font-mono text-[11px] cursor-pointer"
+                    class="grid grid-cols-[auto_minmax(0,3fr)_auto_minmax(0,2fr)_auto] items-center text-left gap-1.5 w-full min-w-0 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 font-mono text-[11px] cursor-pointer"
                   >
                     <FolderOpen class="w-3 h-3 shrink-0" />
-                    <span class="truncate min-w-0 flex-1">{{ v.hostPath || v.type }}</span>
-                    <span class="text-slate-400 truncate max-w-[45%]">→ {{ v.containerPath }}</span>
+                    <span class="truncate">{{ v.hostPath || v.type }}</span>
+                    <span class="text-slate-400">→</span>
+                    <span class="text-slate-400 truncate">{{ v.containerPath }}</span>
                     <span class="shrink-0">{{ v.readOnly ? 'RO' : 'RW' }}</span>
                   </button>
                 </div>

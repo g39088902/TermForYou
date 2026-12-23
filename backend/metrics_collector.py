@@ -380,7 +380,7 @@ if shutil.which('docker'):
             templates.append('{{with (index .Config ' + json.dumps('Labels') + ')}}{{json (index . ' + json.dumps(label) + ')}}{{else}}null{{end}}')
     inspect_format = '[' + ','.join(templates)
     inspect_format += ',{{with (index .State \"Health\")}}{{json .Status}}{{else}}null{{end}}]'
-    ids = [x.split('|')[0] for x in (dk_out or '').strip().splitlines()[:25] if x]
+    ids = [x.split('|')[0] for x in (dk_out or '').strip().splitlines() if x]
     inspect_out = run_cmd(['docker', 'inspect', '--format', inspect_format, *ids], timeout=3) if ids else ''
     details_map = {}
     for detail_line in inspect_out.splitlines():
@@ -391,7 +391,7 @@ if shutil.which('docker'):
         except (ValueError, TypeError, KeyError):
             continue
     if dk_out:
-        for line in dk_out.strip().splitlines()[:25]:
+        for line in dk_out.strip().splitlines():
             if not line: continue
             try:
                 cid, cname, cimg, cstatus, cstate, cports, ccreated, csize = line.split('|', 7)
@@ -1281,15 +1281,20 @@ else:
     if rc != 0:
         print(json.dumps({'status': 'error', 'message': (err or out or '读取容器列表失败').strip()}))
         sys.exit(0)
-    ids = [x.strip() for x in out.splitlines() if x.strip()][:50]
+    ids = [x.strip() for x in out.splitlines() if x.strip()]
     if not ids:
         print(json.dumps({'status': 'ok', 'results': {}}))
         sys.exit(0)
-    rc, out, err = run_cmd(['docker', 'inspect', *ids], timeout=15)
+    # Only read the fields needed for image comparison, even for large fleets.
+    fmt = '[{{json .Id}},{{json .Image}},{{json .Config.Image}}]'
+    rc, out, err = run_cmd(['docker', 'inspect', '--format', fmt, *ids], timeout=15)
     if rc != 0:
         print(json.dumps({'status': 'error', 'message': (err or out or '读取容器详情失败').strip()}))
         sys.exit(0)
-    containers_raw = json.loads(out)
+    containers_raw = [
+        {'Id': cid, 'Image': image, 'Config': {'Image': ref}}
+        for cid, image, ref in (json.loads(line) for line in out.splitlines() if line.strip())
+    ]
 
 # Batch inspect all referenced local image IDs
 img_ids = sorted({c.get('Image', '') for c in containers_raw if c.get('Image')})
@@ -1376,6 +1381,7 @@ def query_remote(image_ref, local_os, local_arch, local_variant):
 # Deduplicate remote registry queries by (image_ref, os, arch, variant)
 remote_keys = {}
 pre_results = {}
+tag_ids = {}
 to_check = []
 
 for c in containers_raw:
@@ -1395,8 +1401,10 @@ for c in containers_raw:
         continue
 
     # Check if local tag already points to a newer image ID than what container runs
-    rc_tag, out_tag, _ = run_cmd(['docker', 'image', 'inspect', '--format', '{{.Id}}', image_ref], timeout=5)
-    tag_img_id = out_tag.strip() if rc_tag == 0 else ''
+    if image_ref not in tag_ids:
+        rc_tag, out_tag, _ = run_cmd(['docker', 'image', 'inspect', '--format', '{{.Id}}', '--', image_ref], timeout=5)
+        tag_ids[image_ref] = out_tag.strip() if rc_tag == 0 else ''
+    tag_img_id = tag_ids[image_ref]
     if tag_img_id and local_image_id and tag_img_id != local_image_id:
         pre_results[cid12] = {
             'status': 'update_available',
@@ -1482,7 +1490,7 @@ print(json.dumps({'status': 'ok', 'results': results}))
             host_alias,
             script,
             {"container": container},
-            timeout=60.0,
+            timeout=60.0 if container else 300.0,
             sudo=sudo,
         )
 

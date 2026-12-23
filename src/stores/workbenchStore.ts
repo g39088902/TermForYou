@@ -127,7 +127,7 @@ export const store = reactive({
   dockerContainersError: '',
   dockerContainerActions: {} as Record<string, DockerContainerAction>,
   dockerUpdateStatus: {} as Record<string, DockerContainerUpdateInfo>,
-  dockerCheckingAllUpdates: false,
+  dockerCheckingHosts: new Set<string>(),
 
   // 防火墙规则列表
   firewallRules: [] as FirewallRuleItem[],
@@ -836,15 +836,27 @@ export async function controlDockerContainer(containerId: string, action: Exclud
   }
 }
 
-export async function checkDockerUpdates(sudo = false, containerId?: string): Promise<boolean> {
-  const hostId = store.activeHostId
-  if (!hostId) return false
-  const targetIds = containerId ? [containerId] : store.dockerContainers.map(c => c.id)
-  if (!targetIds.length) return false
+// The main terminal can become ready before inspection or after a tab switch.
+// The backend enumerates containers independently when container is null.
+export function checkDockerUpdatesOnConnect(hostId: string) {
+  if (store.openHostIds.includes(hostId)) void runDockerUpdateCheck(hostId, false, undefined, true)
+}
+
+export function checkDockerUpdates(sudo = false, containerId?: string) {
+  return runDockerUpdateCheck(store.activeHostId, sudo, containerId, false)
+}
+
+async function runDockerUpdateCheck(hostId: string, sudo: boolean, containerId: string | undefined, automatic: boolean): Promise<boolean> {
+  if (!hostId || store.dockerCheckingHosts.has(hostId)) return false
+  const targetIds = containerId ? [containerId]
+    : hostId === store.activeHostId ? store.dockerContainers.map(c => c.id) : []
   if (!containerId) {
-    if (store.dockerCheckingAllUpdates) return false
-    store.dockerCheckingAllUpdates = true
+    store.dockerCheckingHosts.add(hostId)
+    for (const key of Object.keys(store.dockerUpdateStatus)) {
+      if (key.startsWith(hostId + '/')) delete store.dockerUpdateStatus[key]
+    }
   }
+  const canNotify = () => store.activeHostId === hostId && store.activePage !== 'P0_HOSTS'
   for (const cid of targetIds) {
     store.dockerUpdateStatus[`${hostId}/${cid}`] = { status: 'checking', message: t('toast.docker.checkingDigest') }
   }
@@ -863,7 +875,7 @@ export async function checkDockerUpdates(sudo = false, containerId?: string): Pr
       for (const cid of targetIds) {
         store.dockerUpdateStatus[`${hostId}/${cid}`] = { status: 'error', message: errMsg }
       }
-      if (store.activeHostId === hostId) showToast(t('toast.docker.checkFailedToast', { message: errMsg }))
+      if (!automatic && canNotify()) showToast(t('toast.docker.checkFailedToast', { message: errMsg }))
       return false
     }
     let availableCount = 0
@@ -878,7 +890,7 @@ export async function checkDockerUpdates(sudo = false, containerId?: string): Pr
         delete store.dockerUpdateStatus[`${hostId}/${cid}`]
       }
     }
-    if (store.activeHostId === hostId) {
+    if (canNotify() && (!automatic || availableCount > 0)) {
       if (containerId) {
         const single = data.results[containerId]
         if (single?.status === 'update_available') showToast(t('toast.docker.newImage'))
@@ -897,10 +909,10 @@ export async function checkDockerUpdates(sudo = false, containerId?: string): Pr
     for (const cid of targetIds) {
       store.dockerUpdateStatus[`${hostId}/${cid}`] = { status: 'error', message: t('toast.docker.timeout') }
     }
-    if (store.activeHostId === hostId) showToast(t('toast.docker.checkRetry'))
+    if (!automatic && canNotify()) showToast(t('toast.docker.checkRetry'))
     return false
   } finally {
-    if (!containerId) store.dockerCheckingAllUpdates = false
+    if (!containerId) store.dockerCheckingHosts.delete(hostId)
   }
 }
 

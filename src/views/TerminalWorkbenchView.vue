@@ -3,6 +3,7 @@ import { ref, computed, reactive, watch, nextTick, onActivated } from 'vue'
 import {
   store,
   currentHost,
+  checkDockerUpdatesOnConnect,
   executeTerminalCommand
 } from '@/stores/workbenchStore'
 import type { ServerHost } from '@/types'
@@ -423,6 +424,7 @@ function applyAiCommand() {
               :terminal-id="`${host.id}:main`"
               :host-alias="host.id"
               :external-slack="copilotSlack"
+              @ready="checkDockerUpdatesOnConnect(host.id)"
               @slack="onTerminalSlack"
               @mousedown="setActivePane(host.id, 'main')"
               class="flex-1 min-h-0 min-w-0"
